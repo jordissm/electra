@@ -4,26 +4,23 @@ set -euo pipefail
 usage() {
     cat <<EOF
 Usage:
-  bash slurm-scripts/analysis_submit.sh RUN_ID [--skip-indexing] [key=value ...]
-  bash slurm-scripts/analysis_submit.sh RUN_ID=<RUN_ID> [--skip-indexing] [key=value ...]
+  bash slurm-scripts/analysis_submit.sh RUN_ID ANALYSIS_INPUT=FILE.yaml [--skip-indexing] [key=value ...]
+  bash slurm-scripts/analysis_submit.sh RUN_ID=<RUN_ID> ANALYSIS_INPUT=FILE.yaml [--skip-indexing] [key=value ...]
 
 Examples:
-  bash slurm-scripts/analysis_submit.sh 6
-  bash slurm-scripts/analysis_submit.sh RUN_ID=6 PT_NBINS=10 ZH_NBINS=10
+  bash slurm-scripts/analysis_submit.sh 20 SUBRUN_LABEL=smash ANALYSIS_INPUT="$PWD/utils/analysis-configs/clas_2021_analysis_input.yaml"
+  bash slurm-scripts/analysis_submit.sh RUN_ID=6 ANALYSIS_INPUT=/absolute/path/analysis.yaml
 
 Options can also be supplied as environment variables:
   SLURM_CONFIG, PROJECT_ROOT, OUTPUT_HOST, RUNS_DIR, RUN_DIR, ACCOUNT, PARTITION,
   INDEX_TIME_LIMIT, ANALYSIS_TIME_LIMIT, CPUS_PER_TASK, MEMORY, ANALYZER,
-  OSCAR_PATTERN, PT_MIN, PT_MAX, PT_NBINS, ZH_MIN, ZH_MAX, ZH_NBINS,
-  FRAME, HERMES_ACCEPTANCE, HERMES_BEAM_ENERGY, HERMES_BEAM_DIRECTION,
-  ANALYSIS_INPUT, OUT, SKIP_INDEXING, SUBRUN_LABEL
+  OSCAR_PATTERN, ANALYSIS_INPUT, ANALYSIS_DIR, META_FILE, LOG_DIR, FILE_LIST,
+  OUT, SKIP_INDEXING, SUBRUN_LABEL
 
-Set ANALYSIS_INPUT=/absolute/path/to/analysis.yaml to select YAML histograms.
-Without it, the legacy spectra and charged-hadron time profiles are written.
-
-Set SKIP_INDEXING=1 to reuse an existing FILE_LIST and submit only the analysis job.
-The default z_h axis uses HERMES Fig. 2 edges. Setting any ZH_* axis option
-selects uniform bins (fallbacks: ZH_MIN=0.05, ZH_MAX=0.95, ZH_NBINS=9).
+ANALYSIS_INPUT is required. Cuts, species and histograms come from this YAML.
+SMASH profiles receive separate manifests and analysis jobs. ANALYSIS_DIR is
+their common parent; custom FILE_LIST, OUT and LOG_DIR must contain {profile}.
+Set SKIP_INDEXING=1 to reuse existing nonempty manifests.
 EOF
 }
 
@@ -102,24 +99,16 @@ SUBRUN_LABEL="${SUBRUN_LABEL:-ehijing}"
 
 ANALYZER="${ANALYZER:-$PROJECT_ROOT/utils/analyze_oscar_output}"
 OSCAR_PATTERN="${OSCAR_PATTERN:-*.oscar}"
-PT_MIN="${PT_MIN:-0.0}"
-PT_MAX="${PT_MAX:-1.1}"
-PT_NBINS="${PT_NBINS:-10}"
-ZH_MIN="${ZH_MIN:-}"
-ZH_MAX="${ZH_MAX:-}"
-ZH_NBINS="${ZH_NBINS:-}"
-FRAME="${FRAME:-LAB}"
-HERMES_ACCEPTANCE="${HERMES_ACCEPTANCE:-none}"
-HERMES_BEAM_ENERGY="${HERMES_BEAM_ENERGY:-27.6}"
-HERMES_BEAM_DIRECTION="${HERMES_BEAM_DIRECTION:--z}"
 ANALYSIS_INPUT="${ANALYSIS_INPUT:-}"
-if [[ -n "$ANALYSIS_INPUT" ]]; then
-    if [[ ! -f "$ANALYSIS_INPUT" ]]; then
-        echo "Error: analysis YAML not found: $ANALYSIS_INPUT" >&2
-        exit 1
-    fi
-    ANALYSIS_INPUT="$(cd "$(dirname "$ANALYSIS_INPUT")" && pwd)/$(basename "$ANALYSIS_INPUT")"
+if [[ -z "$ANALYSIS_INPUT" ]]; then
+    echo "Error: ANALYSIS_INPUT is required; set it to an analysis YAML file." >&2
+    exit 1
 fi
+if [[ ! -r "$ANALYSIS_INPUT" || ! -f "$ANALYSIS_INPUT" ]]; then
+    echo "Error: analysis YAML not found or unreadable: $ANALYSIS_INPUT" >&2
+    exit 1
+fi
+ANALYSIS_INPUT="$(cd "$(dirname "$ANALYSIS_INPUT")" && pwd)/$(basename "$ANALYSIS_INPUT")"
 
 if [[ -n "${RUN_DIR:-}" ]]; then
     :
@@ -140,9 +129,6 @@ EHIJING_DIR="$RUN_DIR/ehijing"
 EVENTS_DIR="$RUN_DIR/$SUBRUN_LABEL/events"
 META_FILE="${META_FILE:-$EHIJING_DIR/DISKinematics.meta.jsonl}"
 ANALYSIS_DIR="${ANALYSIS_DIR:-$RUN_DIR/$SUBRUN_LABEL/analysis}"
-LOG_DIR="${LOG_DIR:-$ANALYSIS_DIR/logs}"
-FILE_LIST="${FILE_LIST:-$ANALYSIS_DIR/event_manifest.txt}"
-OUT="${OUT:-$ANALYSIS_DIR/multiplicities.yoda}"
 
 if [[ ! -d "$RUN_DIR" ]]; then
     echo "Error: run directory not found: $RUN_DIR" >&2
@@ -152,7 +138,7 @@ if [[ ! -d "$RUN_DIR" ]]; then
     exit 1
 fi
 if [[ ! -d "$EVENTS_DIR" ]]; then
-    echo "Error: eHIJING events directory not found: $EVENTS_DIR" >&2
+    echo "Error: events directory not found: $EVENTS_DIR" >&2
     exit 1
 fi
 if [[ ! -f "$META_FILE" ]]; then
@@ -164,124 +150,148 @@ if [[ ! -x "$ANALYZER" ]]; then
     exit 1
 fi
 
-mkdir -p "$ANALYSIS_DIR" "$LOG_DIR"
+# Discover every profile, including profiles absent from the first event/shard.
+# Pruning avoids walking profile contents just to obtain the profile names.
+PROFILES=()
+if [[ "$SUBRUN_LABEL" == "smash" ]]; then
+    profile_names=$(find "$EVENTS_DIR" -type d -name 'profile_*' -prune -print |
+                    awk -F / '{print $NF}' | LC_ALL=C sort -u)
+    if [[ -z "$profile_names" ]]; then
+        echo "Error: no SMASH profile directories found under $EVENTS_DIR" >&2
+        exit 1
+    fi
+    while IFS= read -r profile; do
+        PROFILES+=("$profile")
+    done <<< "$profile_names"
+    for option in FILE_LIST OUT LOG_DIR; do
+        value="${!option:-}"
+        if [[ -n "$value" && "$value" != *'{profile}'* ]]; then
+            echo "Error: SMASH $option must contain {profile} to keep profiles separate." >&2
+            exit 1
+        fi
+    done
+else
+    PROFILES=("")
+fi
 
-echo "Submitting combined OSCAR analysis:"
+FILE_LISTS=()
+OUTPUTS=()
+LOG_DIRS=()
+for profile in "${PROFILES[@]}"; do
+    profile_dir="$ANALYSIS_DIR${profile:+/$profile}"
+    file_list="${FILE_LIST:-$profile_dir/event_manifest.txt}"
+    out="${OUT:-$profile_dir/multiplicities.yoda}"
+    log_dir="${LOG_DIR:-$profile_dir/logs}"
+    FILE_LISTS+=("${file_list//\{profile\}/$profile}")
+    OUTPUTS+=("${out//\{profile\}/$profile}")
+    LOG_DIRS+=("${log_dir//\{profile\}/$profile}")
+done
+
+case "$SKIP_INDEXING" in
+    1|true|TRUE|yes|YES)
+        for file_list in "${FILE_LISTS[@]}"; do
+            if [[ ! -s "$file_list" ]]; then
+                echo "Error: SKIP_INDEXING=$SKIP_INDEXING but FILE_LIST is missing or empty: $file_list" >&2
+                exit 1
+            fi
+        done
+        ;;
+esac
+
+mkdir -p "$ANALYSIS_DIR/logs" "${LOG_DIRS[@]}"
+echo "Submitting OSCAR analysis:"
 echo "  run id       : $RUN_ID"
 echo "  run dir      : $RUN_DIR"
 echo "  subrun label : $SUBRUN_LABEL"
 echo "  events dir   : $EVENTS_DIR"
 echo "  meta file    : $META_FILE"
-echo "  file list    : $FILE_LIST"
-echo "  output       : $OUT"
+echo "  analysis YAML: $ANALYSIS_INPUT"
 echo "  analyzer     : $ANALYZER"
-echo "  skip indexing: $SKIP_INDEXING"
 
-# -----------------------------
-# Step 1: index OSCAR files
-# -----------------------------
-if [[ "$SKIP_INDEXING" == "1" || "$SKIP_INDEXING" == "true" || "$SKIP_INDEXING" == "TRUE" ||
-      "$SKIP_INDEXING" == "yes" || "$SKIP_INDEXING" == "YES" ]]; then
-    if [[ ! -s "$FILE_LIST" ]]; then
-        echo "Error: SKIP_INDEXING=$SKIP_INDEXING but FILE_LIST is missing or empty: $FILE_LIST" >&2
+# Emit shell-quoted values so paths survive submission, including spaces and
+# shell metacharacters. Resource/path options are passed directly to sbatch.
+write_index_script() {
+    echo '#!/bin/bash'
+    echo 'set -euo pipefail'
+    printf 'EVENTS_DIR=%q\nOSCAR_PATTERN=%q\nSUBRUN_LABEL=%q\n' "$EVENTS_DIR" "$OSCAR_PATTERN" "$SUBRUN_LABEL"
+    declare -p PROFILES FILE_LISTS
+    cat <<'EOF'
+for file_list in "${FILE_LISTS[@]}"; do
+    mkdir -p "$(dirname "$file_list")"
+    : > "$file_list"
+done
+if [[ "$SUBRUN_LABEL" == "smash" ]]; then
+    routing=$(mktemp)
+    trap 'rm -f "$routing"' EXIT
+    for i in "${!PROFILES[@]}"; do
+        printf '%s\t%s\n' "${PROFILES[$i]}" "${FILE_LISTS[$i]}"
+    done > "$routing"
+    # Group by parent profile and sort once. Keep only one output open even
+    # when a scan covers more profiles than the node's file-descriptor limit.
+    LC_ALL=C find "$EVENTS_DIR" -type f -name "$OSCAR_PATTERN" |
+        awk '{n = split($0, parts, "/"); print parts[n-1] "\t" $0}' | LC_ALL=C sort |
+        awk -F '\t' 'NR == FNR {manifests[$1] = substr($0, index($0, "\t") + 1); next}
+             $1 in manifests {
+                 if (previous != "" && previous != $1) close(manifests[previous])
+                 print substr($0, index($0, "\t") + 1) >> manifests[$1]
+                 previous = $1
+             }' "$routing" -
+else
+    LC_ALL=C find "$EVENTS_DIR" -type f -name "$OSCAR_PATTERN" | LC_ALL=C sort > "${FILE_LISTS[0]}"
+fi
+for file_list in "${FILE_LISTS[@]}"; do
+    nfiles=$(wc -l < "$file_list")
+    echo "Indexed $nfiles OSCAR files into $file_list"
+    if [[ "$nfiles" -eq 0 ]]; then
+        echo "Error: no OSCAR files matching '$OSCAR_PATTERN' for $file_list" >&2
         exit 1
     fi
-    INDEX_JOB_ID=""
-else
-    INDEX_JOB_ID=$(
-sbatch --parsable <<EOF
-#!/bin/bash
-#SBATCH -J ${JOB_NAME}:index
-#SBATCH -A ${ACCOUNT}
-#SBATCH -p ${PARTITION}
-#SBATCH -t ${INDEX_TIME_LIMIT}
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=${INDEX_MEMORY}
-#SBATCH -o ${LOG_DIR}/index_%j.out
-#SBATCH -e ${LOG_DIR}/index_%j.err
-
-set -euo pipefail
-
-EVENTS_DIR="${EVENTS_DIR}"
-FILE_LIST="${FILE_LIST}"
-OSCAR_PATTERN="${OSCAR_PATTERN}"
-
-mkdir -p "\$(dirname "\${FILE_LIST}")"
-
-LC_ALL=C find "\${EVENTS_DIR}" -type f -name "\${OSCAR_PATTERN}" | sort > "\${FILE_LIST}"
-
-NFILES=\$(wc -l < "\${FILE_LIST}")
-echo "Indexed \${NFILES} OSCAR files into \${FILE_LIST}"
-
-if [[ "\${NFILES}" -eq 0 ]]; then
-    echo "Error: no OSCAR files matching '\${OSCAR_PATTERN}' under \${EVENTS_DIR}" >&2
-    exit 1
-fi
+done
 EOF
-)
-fi
+}
 
-# -----------------------------
-# Step 2: run analysis after indexing succeeds
-# -----------------------------
-SBATCH_ARGS=(--parsable)
+SBATCH_COMMON=(-A "$ACCOUNT" -p "$PARTITION")
+INDEX_JOB_ID=""
+case "$SKIP_INDEXING" in
+    1|true|TRUE|yes|YES) ;;
+    *)
+        INDEX_JOB_ID=$(write_index_script | sbatch --parsable "${SBATCH_COMMON[@]}" \
+            -J "${JOB_NAME}:index" -t "$INDEX_TIME_LIMIT" --cpus-per-task=1 --mem="$INDEX_MEMORY" \
+            -o "$ANALYSIS_DIR/logs/index_%j.out" -e "$ANALYSIS_DIR/logs/index_%j.err")
+        # --parsable can include a cluster suffix, which is not part of a job ID.
+        INDEX_JOB_ID="${INDEX_JOB_ID%%;*}"
+        echo "Submitted index job: $INDEX_JOB_ID"
+        ;;
+esac
+
+SBATCH_ARGS=(--parsable "${SBATCH_COMMON[@]}" -t "$ANALYSIS_TIME_LIMIT"
+             --cpus-per-task="$CPUS_PER_TASK" --mem="$MEMORY")
 if [[ -n "$INDEX_JOB_ID" ]]; then
-    SBATCH_ARGS+=(--dependency=afterok:${INDEX_JOB_ID})
+    SBATCH_ARGS+=(--dependency="afterok:$INDEX_JOB_ID")
 fi
-
-ANALYSIS_JOB_ID=$(
-sbatch "${SBATCH_ARGS[@]}" <<EOF
-#!/bin/bash
-#SBATCH -J ${JOB_NAME}:run
-#SBATCH -A ${ACCOUNT}
-#SBATCH -p ${PARTITION}
-#SBATCH -t ${ANALYSIS_TIME_LIMIT}
-#SBATCH --cpus-per-task=${CPUS_PER_TASK}
-#SBATCH --mem=${MEMORY}
-#SBATCH -o ${LOG_DIR}/analysis_%j.out
-#SBATCH -e ${LOG_DIR}/analysis_%j.err
-
-set -euo pipefail
-
-ANALYZER="${ANALYZER}"
-META_FILE="${META_FILE}"
-FILE_LIST="${FILE_LIST}"
-OUT="${OUT}"
-PT_MIN="${PT_MIN}"
-PT_MAX="${PT_MAX}"
-PT_NBINS="${PT_NBINS}"
-ZH_MIN="${ZH_MIN}"
-ZH_MAX="${ZH_MAX}"
-ZH_NBINS="${ZH_NBINS}"
-FRAME="${FRAME}"
-HERMES_ACCEPTANCE="${HERMES_ACCEPTANCE}"
-HERMES_BEAM_ENERGY="${HERMES_BEAM_ENERGY}"
-HERMES_BEAM_DIRECTION="${HERMES_BEAM_DIRECTION}"
-ANALYSIS_INPUT="${ANALYSIS_INPUT}"
-
-if [[ -n "\${ANALYSIS_INPUT}" ]]; then
-    AXIS_ARGS=(--analysis "\${ANALYSIS_INPUT}")
-else
-    AXIS_ARGS=(--frame "\${FRAME}" --hermes-acceptance "\${HERMES_ACCEPTANCE}"
-               --hermes-beam-energy "\${HERMES_BEAM_ENERGY}" --hermes-beam-direction "\${HERMES_BEAM_DIRECTION}"
-               --pt-min "\${PT_MIN}" --pt-max "\${PT_MAX}" --pt-nbins "\${PT_NBINS}")
-    if [[ -n "\${ZH_MIN}" || -n "\${ZH_MAX}" || -n "\${ZH_NBINS}" ]]; then
-        AXIS_ARGS+=(--zh-min "\${ZH_MIN:-0.05}" --zh-max "\${ZH_MAX:-0.95}" --zh-nbins "\${ZH_NBINS:-9}")
-    fi
+for i in "${!PROFILES[@]}"; do
+    profile="${PROFILES[$i]}"
+    ANALYSIS_JOB_ID=$(
+        {
+            echo '#!/bin/bash'
+            echo 'set -euo pipefail'
+            printf 'ANALYZER=%q\nMETA_FILE=%q\nANALYSIS_INPUT=%q\nFILE_LIST=%q\nOUT=%q\nPROFILE=%q\n' \
+                "$ANALYZER" "$META_FILE" "$ANALYSIS_INPUT" "${FILE_LISTS[$i]}" "${OUTPUTS[$i]}" "$profile"
+            cat <<'EOF'
+if [[ -n "$PROFILE" ]]; then
+    awk -F / -v profile="$PROFILE" '
+        NF < 2 || $(NF-1) != profile {
+            print "Error: manifest contains a file outside " profile ": " $0 > "/dev/stderr"
+            exit 1
+        }' "$FILE_LIST"
 fi
-
-"\${ANALYZER}" \
-    --meta "\${META_FILE}" \
-    --file-list "\${FILE_LIST}" \
-    --out "\${OUT}" \
-    "\${AXIS_ARGS[@]}"
+mkdir -p "$(dirname "$OUT")"
+"$ANALYZER" --meta "$META_FILE" --file-list "$FILE_LIST" --out "$OUT" --analysis "$ANALYSIS_INPUT"
 EOF
-)
-
-if [[ -n "$INDEX_JOB_ID" ]]; then
-    echo "Submitted index job   : ${INDEX_JOB_ID}"
-    echo "Submitted analysis job: ${ANALYSIS_JOB_ID} (afterok:${INDEX_JOB_ID})"
-else
-    echo "Skipped index job; using existing file list: ${FILE_LIST}"
-    echo "Submitted analysis job: ${ANALYSIS_JOB_ID}"
-fi
+        } | sbatch "${SBATCH_ARGS[@]}" -J "${JOB_NAME}${profile:+:$profile}:run" \
+            -o "${LOG_DIRS[$i]}/analysis_%j.out" -e "${LOG_DIRS[$i]}/analysis_%j.err"
+    )
+    echo "Submitted analysis job: $ANALYSIS_JOB_ID${profile:+ ($profile)}"
+    echo "  file list: ${FILE_LISTS[$i]}"
+    echo "  output   : ${OUTPUTS[$i]}"
+done
