@@ -24,7 +24,14 @@ The script reserves a numeric run ID, prints the run directory and submits
 an array. A postprocessing job runs after the array succeeds and combines
 per-event metadata into `ehijing/DISKinematics.meta.jsonl`.
 An explicit `RUN_ID` must be unused unless `OVERWRITE_RUN=true` is supplied.
-Prefer a new run ID for a new configuration.
+Prefer a new run ID for a new configuration. When reserving a new ID, the script
+creates an empty file named `<probe>_<target>-<count>_events-K_<K>-<experiment>`
+inside the run directory, for example `e_d-1M_events-K_4-clas`. The probe comes
+from `Beams:idB` in the selected hard-process settings (`e` for electrons,
+`mu` for muons), and the target is the `NUCLEUS` key. Whole multiples of one
+million or one thousand events use `M` or `k`; other counts remain integers.
+The marker records the requested total event count and is preserved when an
+existing run is reused with `OVERWRITE_RUN=true`.
 
 The script defaults to Generalized Higher Twist (`MED_MODIF_MODE=1`). Set
 `MED_MODIF_MODE=0` in `cluster.env`, the environment, or the submission arguments
@@ -69,11 +76,56 @@ Array tasks map to event/profile pairs. The CLI's `auto` task mode uses
 
 ## Analysis
 
-The separate analysis submission script accepts a run ID:
+The analysis submission script requires `ANALYSIS_INPUT` for both generator
+and transport events. It runs the YAML-enabled analyzer directly on the host:
 
 ```bash
-bash slurm-scripts/analysis_submit.sh RUN_ID=0
+bash slurm-scripts/analysis_submit.sh 20 SUBRUN_LABEL=smash \
+  ANALYSIS_INPUT="$PWD/utils/analysis-configs/clas_2021_analysis_input.yaml"
 ```
 
-Inspect its resource and binning options before submission. Rivet-specific
-build instructions are in the [analysis guide](../analysis/rivet.md).
+The example uses the installed config location. In a source checkout, use
+`analysis/configs/clas_2021_analysis_input.yaml`. A positional run ID and
+`RUN_ID=20` are both supported. `SUBRUN_LABEL` defaults to `ehijing`.
+All cuts, species, axes and profiles come from the YAML; the wrapper no longer
+selects legacy histograms or forwards `PT_*`, `ZH_*`, `FRAME` or `HERMES_*`.
+
+For eHIJING, one indexing job feeds one analysis job, writing
+`ehijing/analysis/event_manifest.txt` and `ehijing/analysis/multiplicities.yoda`.
+For SMASH, the script discovers the `profile_*` directories across all events
+and shards. One indexing job scans the OSCAR files once and writes a separate
+manifest for each profile. One dependent analysis job runs per profile, using
+the shared `ehijing/DISKinematics.meta.jsonl` for the original DIS kinematics.
+For example:
+
+```text
+20/smash/analysis/
+  logs/index_<job>.out
+  profile_p_000000/
+    event_manifest.txt
+    multiplicities.yoda
+    logs/analysis_<job>.out
+  profile_p_000001/
+    event_manifest.txt
+    multiplicities.yoda
+    logs/analysis_<job>.out
+```
+
+Profiles are never pooled into a combined manifest or multiplicity output.
+Each manifest includes all matching events for that profile, so profiles with
+incomplete transport output can have different event coverage.
+`--skip-indexing` reuses the existing nonempty manifests. `ANALYSIS_DIR`
+changes the common output parent. For SMASH, custom `FILE_LIST`, `OUT` and
+`LOG_DIR` paths must include the literal `{profile}` placeholder, expanded to
+names such as `profile_p_000000`:
+
+```bash
+bash slurm-scripts/analysis_submit.sh 20 SUBRUN_LABEL=smash --skip-indexing \
+  ANALYSIS_INPUT="$PWD/analysis/configs/clas_2021_analysis_input.yaml" \
+  FILE_LIST="$PWD/manifests/{profile}.txt" OUT="$PWD/results/{profile}.yoda"
+```
+
+The wrapper checks that each SMASH manifest contains only its profile's files
+before starting the analyzer. See the [YAML analysis guide](../analysis/yaml-oscar.md)
+for histogram configuration and the [Rivet guide](../analysis/rivet.md) for
+Rivet-specific builds.

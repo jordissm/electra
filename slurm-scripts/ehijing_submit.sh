@@ -116,12 +116,61 @@ NEVENTS="${NEVENTS:-1}"
 CHUNK_SIZE="${CHUNK_SIZE:-1000}"
 OVERWRITE_RUN="${OVERWRITE_RUN:-false}"
 
+# Validate before reserving a run directory or creating its descriptive marker.
+if ! [[ "$NEVENTS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: NEVENTS must be a positive integer, got '$NEVENTS'" >&2
+    exit 1
+fi
+if ! [[ "$CHUNK_SIZE" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: CHUNK_SIZE must be a positive integer, got '$CHUNK_SIZE'" >&2
+    exit 1
+fi
+if ! [[ "$K" =~ ^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$ ]]; then
+    echo "Error: K must be a number, got '$K'" >&2
+    exit 1
+fi
+if ! [[ "$EXPERIMENT" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+    echo "Error: EXPERIMENT must be an experiment directory name" >&2
+    exit 1
+fi
+
+# Beam B is the probe in the supported hard-process settings. Read the final
+# assignment, including overrides in a custom CONFIG_PATH, rather than guessing
+# the probe from the experiment name.
+PROBE_ID=$(awk -F= '
+    $1 ~ /^[[:space:]]*Beams:idB[[:space:]]*$/ {
+        value = $2; sub(/[!#].*$/, "", value); gsub(/[[:space:]]/, "", value)
+    }
+    END {print value}' "$CONFIG_PATH")
+case "$PROBE_ID" in
+    11) PROBE_NAME=e ;; -11) PROBE_NAME=e+ ;;
+    13) PROBE_NAME=mu ;; -13) PROBE_NAME=mu+ ;;
+    15) PROBE_NAME=tau ;; -15) PROBE_NAME=tau+ ;;
+    22) PROBE_NAME=gamma ;; 2212) PROBE_NAME=p ;;
+    *)
+        if ! [[ "$PROBE_ID" =~ ^-?[0-9]+$ ]]; then
+            echo "Error: cannot read Beams:idB from $CONFIG_PATH for the run marker" >&2
+            exit 1
+        fi
+        PROBE_NAME="pdg_$PROBE_ID"
+        ;;
+esac
+EVENT_COUNT="$NEVENTS"
+if (( NEVENTS % 1000000 == 0 )); then
+    EVENT_COUNT="$((NEVENTS / 1000000))M"
+elif (( NEVENTS % 1000 == 0 )); then
+    EVENT_COUNT="$((NEVENTS / 1000))k"
+fi
+# Remove insignificant decimal zeros without rounding a nonintegral K value.
+K_LABEL=$(printf '%s\n' "$K" | sed -E 's/(\.[0-9]*[1-9])0+([eE]|$)/\1\2/; s/\.0*([eE]|$)/\1/')
+RUN_MARKER="${PROBE_NAME}_${NUCLEUS}-${EVENT_COUNT}_events-K_${K_LABEL}-${EXPERIMENT}"
+
 RUNS_DIR_HOST="$OUTPUT_HOST/runs"
 RUNS_DIR_CONT="$OUTPUT_CONT/runs"
 
 is_truthy() {
-    case "${1,,}" in
-        1|true|yes|y|on) return 0 ;;
+    case "$1" in
+        1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Yy]|[Oo][Nn]) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -130,11 +179,12 @@ reserve_run_id() {
     local runs_dir="$1"
     local run_id=0
 
-    mkdir -p "$runs_dir"
+    mkdir -p "$runs_dir" || return 1
     while ! mkdir "$runs_dir/$run_id" 2>/dev/null; do
         run_id=$((run_id + 1))
     done
 
+    : > "$runs_dir/$run_id/$RUN_MARKER" || return 1
     printf '%s\n' "$run_id"
 }
 
@@ -151,7 +201,9 @@ if [[ -n "${RUN_ID:-}" ]]; then
             exit 1
         fi
     else
-        mkdir -p "$RUNS_DIR_HOST/$RUN_ID"
+        mkdir -p "$RUNS_DIR_HOST"
+        mkdir "$RUNS_DIR_HOST/$RUN_ID"
+        : > "$RUNS_DIR_HOST/$RUN_ID/$RUN_MARKER"
     fi
 else
     RUN_ID="$(reserve_run_id "$RUNS_DIR_HOST")"
@@ -162,20 +214,6 @@ EHIJING_RUN_DIR_CONT="$RUNS_DIR_CONT/$RUN_ID/ehijing"
 
 TABLE_PATH="${TABLE_PATH:-$EHIJING_RUN_DIR_CONT/tables/K}"
 LOG_DIR="$EHIJING_RUN_DIR_HOST/logs"
-
-# -----------------------------
-# Validate and convert NEVENTS
-# -----------------------------
-if ! [[ "$NEVENTS" =~ ^[1-9][0-9]*$ ]]; then
-        echo "Error: NEVENTS must be a positive integer, got '$NEVENTS'" >&2
-            exit 1
-fi
-
-if ! [[ "$CHUNK_SIZE" =~ ^[1-9][0-9]*$ ]]; then
-    echo "Error: CHUNK_SIZE must be a positive integer, got '$CHUNK_SIZE'" >&2
-    exit 1
-fi
-
 
 # -----------------------------
 # Compute number of array tasks
