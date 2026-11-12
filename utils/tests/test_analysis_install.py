@@ -152,8 +152,11 @@ if "--build" in args:
         env = {key: value for key, value in self.env.items()
                if key not in ("PROJECT_ROOT", "ANALYZER", "OUTPUT_HOST", "RUNS_DIR", "RUN_DIR")}
         env["CAPTURE_BATCH"] = str(batch)
+        analysis_input = self.root / "analysis.yaml"
+        analysis_input.write_text("version: 1\n")
         submitted = subprocess.run(["bash", str(script), "RUN_ID=test", "--skip-indexing",
-                                    f"FILE_LIST={manifest}", f"SLURM_CONFIG={self.root}/missing.env"],
+                                    f"FILE_LIST={manifest}", f"SLURM_CONFIG={self.root}/missing.env",
+                                    f"ANALYSIS_INPUT={analysis_input}"],
                                    env=env, capture_output=True, text=True)
         self.assertEqual(submitted.returncode, 0, submitted.stdout + submitted.stderr)
         executed = subprocess.run(["bash", str(batch)], env=env, capture_output=True, text=True)

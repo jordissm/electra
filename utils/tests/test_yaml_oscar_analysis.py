@@ -372,6 +372,40 @@ class YamlOscarAnalysisTest(unittest.TestCase):
         self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
         self.assertIn("/CUSTOM/zh/DIS", read_yoda(self.output))
 
+    def test_slurm_smash_profile_multiplicities_remain_separate(self):
+        self.input.write_text(json.dumps(self.config))
+        run = self.root / "run"
+        (run / "ehijing").mkdir(parents=True)
+        for profile, multiplicity in (("profile_p_000000", 1), ("profile_p_000001", 3)):
+            self.fixture([(8, [0.25] * multiplicity)])
+            record = json.loads(self.meta.read_text())
+            record["event"] = 5000
+            (run / "ehijing/DISKinematics.meta.jsonl").write_text(json.dumps(record) + "\n")
+            directory = run / "smash/events/events_00005000-00009999/event_00005000" / profile
+            directory.mkdir(parents=True)
+            replica = self.oscar.read_text()
+            (directory / "particle_lists.oscar").write_text(replica + replica.replace("# event 0", "# event 1"))
+        sbatch = self.root / "sbatch"
+        # Execute only the generated index/analysis scripts, with handwritten
+        # events. A real SLURM scheduler supplies the same dependency ordering.
+        sbatch.write_text('#!/bin/bash\nset -e\nbash > /dev/null\necho 123\n')
+        sbatch.chmod(0o755)
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}")
+        submitted = subprocess.run(["bash", str(ROOT / "slurm-scripts/analysis_submit.sh"), "20",
+                                    "SUBRUN_LABEL=smash", f"RUN_DIR={run}", f"ANALYZER={self.executable}",
+                                    f"ANALYSIS_INPUT={self.input}", f"SLURM_CONFIG={self.root}/missing.env"],
+                                   env=env, capture_output=True, text=True)
+        self.assertEqual(submitted.returncode, 0, submitted.stdout + submitted.stderr)
+        for profile, count in (("profile_p_000000", 2), ("profile_p_000001", 6)):
+            directory = run / "smash/analysis" / profile
+            hist = read_yoda(directory / "multiplicities.yoda")
+            self.assertEqual(hist["/CUSTOM/zh/DIS"]["bins"][0][2], 2)
+            self.assertEqual(hist["/CUSTOM/zh/counts_pip"]["bins"][0][2], count)
+            self.assertEqual(hist["/CUSTOM/zh/multiplicity_pip"]["bins"][0][2], count)
+            files = (directory / "event_manifest.txt").read_text().splitlines()
+            self.assertEqual(len(files), 1)
+            self.assertEqual(Path(files[0]).parent.name, profile)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -213,28 +213,11 @@ class OscarTimesTest(unittest.TestCase):
             self.execute()
             self.assertEqual(sum(row["count"] for row in load_sample(self.output)[0]), 0)
 
-    def test_slurm_combined_output_and_uniform_axis(self):
+    def test_combined_output_and_uniform_axis(self):
         self.fixture([[self.particle()]])
-        manifest = self.root / "files.txt"
-        manifest.write_text(str(self.oscar) + "\n")
-        batch = self.root / "batch.sh"
-        sbatch = self.root / "sbatch"
-        sbatch.write_text('#!/bin/bash\ncat > "$CAPTURE_BATCH"\necho 123\n')
-        sbatch.chmod(0o755)
-        env = {key: value for key, value in os.environ.items() if not key.startswith("ZH_")}
-        env.update(PATH=f"{self.root}:{env['PATH']}", CAPTURE_BATCH=str(batch),
-                   SLURM_CONFIG=str(self.root / "no-cluster.env"))
-        args = ["bash", str(ROOT / "slurm-scripts/analysis_submit.sh"), "RUN_ID=test",
-                f"RUN_DIR={self.root}", f"ANALYZER={self.executable}",
-                f"META_FILE={self.meta}", f"SLURM_CONFIG={self.root}/no-cluster.env",
-                "--skip-indexing", f"FILE_LIST={manifest}", "ZH_NBINS=2"]
-        submitted = subprocess.run(args, env=env, capture_output=True, text=True)
-        self.assertEqual(submitted.returncode, 0, submitted.stderr)
-        executed = subprocess.run(["bash", str(batch)], env=env, capture_output=True, text=True)
-        self.assertEqual(executed.returncode, 0, executed.stderr)
-        combined = self.root / "ehijing/analysis/multiplicities.yoda"
-        rows, _ = load_sample(combined)
-        self.assertEqual(combined.read_text().count("BEGIN YODA_HISTO1D_V2 "), 150)
+        self.execute("--zh-min", "0.05", "--zh-max", "0.95", "--zh-nbins", "2")
+        rows, _ = load_sample(self.output)
+        self.assertEqual(self.output.read_text().count("BEGIN YODA_HISTO1D_V2 "), 150)
         self.assertEqual(len(rows), 2)
         for row, (low, high) in zip(rows, [(0.05, 0.5), (0.5, 0.95)]):
             self.assertAlmostEqual(row["zh_low"], low)

@@ -129,37 +129,11 @@ class OscarAnalysisTest(unittest.TestCase):
             self.assertEqual(hist["Underflow"][0], 0.25)
             self.assertEqual(hist["Overflow"][0], 0.25)
 
-    def test_uniform_cli_override_and_slurm_defaults(self):
+    def test_uniform_cli_override(self):
         self.fixture([(10, 2, [0.25])])
         bins = self.analyze("--zh-min", "0", "--zh-max", "1", "--zh-nbins", "2")["/ELECTRA_MC_2026_DNDZ/dN_dz_pip"]["bins"]
         self.assertEqual([(b[0], b[1]) for b in bins], [(0, 0.5), (0.5, 1)])
         self.assertEqual(bins[0][2:4], (2, 4))
-
-        manifest = self.run_dir / "manifest.txt"
-        manifest.write_text(str(self.oscar) + "\n")
-        batch = self.run_dir / "batch.sh"
-        sbatch = self.run_dir / "sbatch"
-        sbatch.write_text('#!/bin/bash\ncat > "$CAPTURE_BATCH"\necho 123\n')
-        sbatch.chmod(0o755)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("ZH_")}
-        env.update(PATH=f"{self.run_dir}:{env['PATH']}", CAPTURE_BATCH=str(batch),
-                   SLURM_CONFIG=str(self.run_dir / "no-cluster.env"))
-        args = ["bash", str(ROOT / "slurm-scripts/analysis_submit.sh"), "RUN_ID=test",
-                f"RUN_DIR={self.run_dir}", f"ANALYZER={self.executable}",
-                f"SLURM_CONFIG={self.run_dir}/no-cluster.env", "--skip-indexing",
-                f"FILE_LIST={manifest}", f"OUT={self.output}"]
-        for options in ([], ["ZH_NBINS=2"]):
-            with self.subTest(slurm_options=options):
-                submitted = subprocess.run(args + options, env=env, capture_output=True, text=True)
-                self.assertEqual(submitted.returncode, 0, submitted.stdout + submitted.stderr)
-                executed = subprocess.run(["bash", str(batch)], env=env, capture_output=True, text=True)
-                self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
-                bins = read_histograms(self.output)["/ELECTRA_MC_2026_DNDZ/dN_dz_pip"]["bins"]
-                if options:
-                    self.assertEqual([(b[0], b[1]) for b in bins], [(0.05, 0.5), (0.5, 0.95)])
-                else:
-                    edges = REFERENCE_EDGES["zh"]
-                    self.assertEqual([(b[0], b[1]) for b in bins], list(zip(edges, edges[1:])))
 
     def hermes_fixture(self, events, direction=-1):
         """Physical on-shell hadrons; event tuples are (nu, Q2, y, [particle specs])."""
