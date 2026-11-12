@@ -108,8 +108,8 @@ c++ -std=c++17 -O3 -Wall -Wextra -pedantic -DELECTRA_WITH_YAML \
   $(pkg-config --cflags --libs yaml-cpp)
 ```
 
-The SLURM wrapper passes the YAML through without injecting legacy axis or
-acceptance defaults:
+The SLURM wrapper requires `ANALYSIS_INPUT` and passes the YAML through without
+injecting legacy axis or acceptance defaults:
 
 ```bash
 bash slurm-scripts/analysis_submit.sh RUN_ID=6 \
@@ -126,6 +126,16 @@ cluster installation, the installer captures the actual installed utility path
 in the copied analysis submit script, including custom `--utils` locations.
 It also captures the installer-selected `--output` directory for run discovery.
 An explicit `ANALYZER` environment variable or submission argument overrides it.
+
+For `SUBRUN_LABEL=smash`, each `profile_*` directory name defines a separate
+sample across all event shards. One shared indexing job writes separate
+`smash/analysis/<profile>/event_manifest.txt` files, then one analysis job per
+profile writes `smash/analysis/<profile>/multiplicities.yoda`. The same
+`ehijing/DISKinematics.meta.jsonl` supplies the original DIS kinematics to all
+profiles. `--skip-indexing` requires all profile manifests to exist and be
+nonempty. Custom SMASH `FILE_LIST`, `OUT` and `LOG_DIR` paths must contain
+`{profile}`; `ANALYSIS_DIR` changes their common parent. See the
+[SLURM workflow](../running/slurm.md#analysis) for examples.
 
 ## Define a new figure
 

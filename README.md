@@ -48,6 +48,10 @@ Choose `EXPERIMENT` from `clas`, `hermes_2007`, `hermes_2011`, `hermes_2012`,
 See [experiment settings](docs/configuration.md#experiment-settings) for beam
 energies and DIS cuts. The former `hermes` bundle is now split by year.
 
+New run directories include an empty descriptive file such as
+`e_d-1M_events-K_4-clas`, recording the probe, target, requested event count,
+K value and experiment when the run ID is reserved.
+
 1. Prepare the profile index and a compatible SMASH configuration using the
    [local workflow](docs/running/local.md), then select the generated run directory.
    Execute `smash` using the SLURM script provided:
@@ -58,6 +62,19 @@ bash slurm-scripts/smash_submit.sh RUN_DIR=<RUN_DIR> CONFIG_FILE=<CONFIG_FILE> P
 ```
 
 where `<NEVENTS>` need to match the same number used for eHIJING but `<CHUNK_SIZE>` needs not.
+
+1. Submit analysis with a required YAML configuration:
+
+```bash
+bash slurm-scripts/analysis_submit.sh 20 SUBRUN_LABEL=smash \
+  ANALYSIS_INPUT="$PWD/utils/analysis-configs/clas_2021_analysis_input.yaml"
+```
+
+The installed utilities include `analysis-configs/`; in a source checkout use
+`analysis/configs/clas_2021_analysis_input.yaml`. For `SUBRUN_LABEL=smash`, one
+indexing job prepares separate manifests and one analysis job runs per profile.
+Each profile writes to `output/runs/20/smash/analysis/<profile>/`. Use
+`SUBRUN_LABEL=ehijing` (the default) for the generator events.
 
 ### Local execution
 

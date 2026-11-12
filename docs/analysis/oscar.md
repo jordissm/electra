@@ -200,37 +200,33 @@ correlations among replicas of the same eHIJING event.
 
 ## Submit analysis through SLURM
 
-`slurm-scripts/analysis_submit.sh` submits a file-indexing job followed by a
-dependent analysis job. It runs the supplied executable directly on the host.
+`slurm-scripts/analysis_submit.sh` requires `ANALYSIS_INPUT` and runs a
+YAML-enabled analyzer directly on the host. Its output follows the supplied
+YAML definition; the standalone commands above retain the legacy histograms.
 From the repository root:
 
 ```bash
-bash slurm-scripts/analysis_submit.sh RUN_ID=6 RUN_DIR="$RUN_DIR" \
-  ANALYZER="$ANALYZER" SUBRUN_LABEL=ehijing
+bash slurm-scripts/analysis_submit.sh 6 RUN_DIR="$RUN_DIR" \
+  ANALYZER="$ANALYZER" SUBRUN_LABEL=ehijing \
+  ANALYSIS_INPUT="$PWD/analysis/configs/hermes_2007_analysis_input.yaml"
 ```
 
 By default, the wrapper looks for the executable at
 `<project-root>/utils/analyze_oscar_output`. The installer sets the copied
 submit script's default to the actual utility directory, including `--utils`
-overrides; `ANALYZER` can select another binary. Configure account, partition, resources and paths through
+overrides; `ANALYZER` can select another binary. Installed analysis configs are
+under `<utils-directory>/analysis-configs/`.
+
+With `SUBRUN_LABEL=smash`, the wrapper automatically discovers every profile,
+indexes files into separate manifests, and submits one analysis job per profile.
+Each writes `smash/analysis/<profile>/multiplicities.yoda`, with its manifest
+and scheduler logs alongside it. eHIJING retains the output directory
+`ehijing/analysis/`. `--skip-indexing` requires existing nonempty manifests;
+custom SMASH `FILE_LIST`, `OUT` and `LOG_DIR` paths require `{profile}` to keep
+the samples separate. Configure resources and paths through
 `slurm-scripts/cluster.env` or `key=value` arguments. See the
-[SLURM guide](../running/slurm.md) for cluster setup.
-
-For SMASH, reuse the per-profile manifest created above and skip recursive
-indexing, which would otherwise combine profiles:
-
-```bash
-bash slurm-scripts/analysis_submit.sh RUN_ID=6 RUN_DIR="$RUN_DIR" \
-  ANALYZER="$ANALYZER" SUBRUN_LABEL=smash --skip-indexing \
-  FILE_LIST="$RUN_DIR/smash/analysis/$PROFILE/event_manifest.txt" \
-  ANALYSIS_DIR="$RUN_DIR/smash/analysis/$PROFILE" \
-  PT_MIN=0.0 PT_MAX=1.1 PT_NBINS=10 FRAME=LAB
-```
-
-`FILE_LIST` must already exist and be nonempty when using `--skip-indexing`.
-The default output is `ANALYSIS_DIR/multiplicities.yoda`, with scheduler logs
-in `ANALYSIS_DIR/logs`. `OUT`, `META_FILE`, and `LOG_DIR` can override these
-paths. The wrapper does not compile the analyzer.
+[SLURM workflow](../running/slurm.md#analysis) and
+[YAML analysis guide](yaml-oscar.md) for configuration and examples.
 
 ## HERMES Fig. 2 binning
 

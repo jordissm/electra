@@ -95,20 +95,16 @@ build/analysis/analyze_oscar_output \
   --out "$ANALYSIS_DIR/multiplicities.yoda"
 ```
 
-The standard SLURM analysis invocation produces the same combined output:
+The standalone command above writes the legacy 152-object output consumed
+by this guide's plotting helper. Its `--zh-min`, `--zh-max` and `--zh-nbins`
+options select uniform inclusive and time-profile bins. The standalone default
+output filename remains `dndptdz_dndz.yoda`.
 
-```bash
-bash slurm-scripts/analysis_submit.sh RUN_ID=6 RUN_DIR="$RUN_DIR" \
-  ANALYZER="$PWD/build/analysis/analyze_oscar_output" \
-  OSCAR_PATTERN='event_*.oscar'
-```
-
-This defaults to `RUN_DIR/ehijing/analysis/multiplicities.yoda`, containing all
-152 YODA objects. `OUT`, `ANALYSIS_DIR`, `FILE_LIST`, `--skip-indexing`, and the
-existing `HERMES_*` settings remain available. `ZH_*` overrides select uniform
-inclusive and time-profile bins; the wrapper's uniform fallbacks are `0.05`,
-`0.95`, `9`. The standalone executable retains its default output filename
-`dndptdz_dndz.yoda`; either destination contains all observables.
+The SLURM wrapper requires `ANALYSIS_INPUT` and uses the YAML's histogram and
+profile definitions. See the [YAML analysis guide](yaml-oscar.md) and
+[SLURM workflow](../running/slurm.md#analysis) for submission examples and
+separate SMASH profile outputs. YAML outputs have their own object names and
+annotations and cannot be passed directly to this guide's legacy plotting helper.
 
 ## YODA output and local plotting
 
