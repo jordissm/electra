@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "ELECTRA: ELectron-ion Event generation Coupled to TRAnsport"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["rich"]
 
 [project.scripts]
 electra = "electra.cli:main"
