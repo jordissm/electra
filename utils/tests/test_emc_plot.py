@@ -48,10 +48,10 @@ class EmcPlotTest(unittest.TestCase):
         lines = ["# Synthetic test inputs; not EMC measurements."]
         if separate:
             lines += ["nucleus,z,z_low,z_high,R,stat,sys"]
-            lines += [f"{n},0.15,0.1,0.2,0.95,0.02,0.03" for n in plot.NUCLEI]
+            lines += [f"{n},0.15,0.1,0.2,0.95,0.02,0.03" for n in ("C", "Cu", "Sn")]
         else:
             lines += ["nucleus,z,R,error"]
-            lines += [f"{n},0.15,0.95,0.02" for n in plot.NUCLEI]
+            lines += [f"{n},0.15,0.95,0.02" for n in ("C", "Cu", "Sn")]
         path.write_text("\n".join(lines) + "\n")
         return path
 
@@ -77,9 +77,11 @@ class EmcPlotTest(unittest.TestCase):
                 load_ratio(n, d)
 
     def test_data_schema_preserves_quoted_and_separate_errors(self):
-        point = plot.load_experiment(self.write_csv())["C"][0]
+        points = plot.load_experiment(self.write_csv())
+        self.assertEqual(set(points), {"Cu"})
+        point = points["Cu"][0]
         self.assertEqual(point, (.15, None, .95, .02, None, None))
-        point = plot.load_experiment(self.write_csv(separate=True))["Sn"][0]
+        point = plot.load_experiment(self.write_csv(separate=True))["Cu"][0]
         self.assertEqual(point, (.15, (.1, .2), .95, .02, .03, None))
         with self.assertRaisesRegex(FileNotFoundError, "original EMC table"):
             plot.load_experiment(self.root / "missing.csv")
@@ -88,15 +90,16 @@ class EmcPlotTest(unittest.TestCase):
 
     def test_profile_discovery_keeps_all_beam_pairs_separate(self):
         for beam in (100, 280):
-            for nucleus in ("d", *plot.NUCLEI):
+            for nucleus in ("d", "C", "Cu", "Sn"):
                 self.write_yoda(self.root / "profiles" / str(beam) / nucleus / "profile_000004.yoda", beam)
         config = self.root / "config.json"
         config.write_text(json.dumps({"profile_directory": "profiles"}))
         scenarios = plot.load_scenarios(config)
         self.assertEqual(len(scenarios), 1)
         self.assertEqual(scenarios[0]["label"], "Mean")
-        self.assertEqual(len(scenarios[0]["samples"]), 6)
+        self.assertEqual(len(scenarios[0]["samples"]), 2)
         for sample in scenarios[0]["samples"]:
+            self.assertEqual(sample["nucleus"], "Cu")
             beam, *_ = load_ratio(sample["nuclear"], sample["deuterium"])
             self.assertIn(str(beam), str(sample["deuterium"]))
 
@@ -107,9 +110,9 @@ class EmcPlotTest(unittest.TestCase):
                                frame_linewidth=.3, no_errorbars=False, title="Synthetic layout check")
         fig = plot.create_figure(points, [], args)
         self.addCleanup(plot.plt.close, fig)
-        self.assertEqual(len(fig.axes), 3)
+        self.assertEqual(len(fig.axes), 1)
+        self.assertEqual(fig.axes[0].get_title(), "Cu")
         self.assertIsNotNone(fig.axes[0].get_legend())
-        self.assertTrue(all(ax.get_legend() is None for ax in fig.axes[1:]))
         self.assertTrue(fig.axes[0].texts)
         output = self.root / "plots"
         result = subprocess.run([sys.executable, str(SCRIPT_DIR / "cross_section_profile_comparison/R_A/plot_RA_vs_zh.py"),

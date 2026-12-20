@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ class ModelComparisonPlotsTest(unittest.TestCase):
                         ignore=shutil.ignore_patterns("__pycache__"))
         for path in (ROOT / "analysis").glob("*.sh"):
             shutil.copy2(path, self.analysis / path.name)
+        shutil.copy2(ROOT / "analysis/run_all_plot_scripts.py", self.analysis)
         self.env = dict(os.environ, PYTHON=sys.executable, MPLBACKEND="Agg")
 
     def execute(self, launcher, *args):
@@ -104,7 +106,7 @@ class ModelComparisonPlotsTest(unittest.TestCase):
 
     def test_emc_aggregate_keeps_data_only_figures_in_each_comparison(self):
         data = self.root / "experiment.csv"
-        data.write_text("nucleus,z,R,error\nC,0.25,0.9,0.1\n")
+        data.write_text("nucleus,z,R,error\nCu,0.25,0.9,0.1\n")
         self.execute("run_EMC_plot_scripts.sh", "--data-only", "--data-file", data)
         for comparison in ("model_comparison", "cross_section_profile_comparison"):
             self.assertTrue((self.analysis / f"output/plots/EMC/{comparison}/R_A/RA_vs_zh.pdf").is_file())
@@ -113,12 +115,124 @@ class ModelComparisonPlotsTest(unittest.TestCase):
         result = self.execute("run_all_plot_scripts.sh", "--dry-run",
                               "--clas-model-config", "custom-clas.json",
                               "--emc-model-config", "custom-emc.json")
-        self.assertEqual(result.stdout.count("[run]"), 9)
+        self.assertEqual(len([line for line in result.stdout.splitlines() if line.startswith("bash ")]), 9)
         self.assertIn("run_CLAS_model_comparison_plot_scripts_R_A.sh --config custom-clas.json", result.stdout)
         self.assertIn("run_EMC_model_comparison_plot_scripts_R_A.sh --config custom-emc.json", result.stdout)
         result = self.execute("run_all_plot_scripts.sh", "--dry-run", "--clas-data-only", "--emc-data-only")
         self.assertIn("run_CLAS_model_comparison_plot_scripts_R_A.sh --data-only", result.stdout)
+        self.assertIn("run_CLAS_cross_section_profile_comparison_plot_scripts_R_A.sh --data-only", result.stdout)
         self.assertIn("run_EMC_model_comparison_plot_scripts_R_A.sh --data-only", result.stdout)
+        self.assertIn("run_EMC_cross_section_profile_comparison_plot_scripts_R_A.sh --data-only", result.stdout)
+
+    def test_hermes_defaults_in_full_runner(self):
+        result = self.execute("run_all_plot_scripts.sh", "--dry-run")
+        commands = [shlex.split(line) for line in result.stdout.splitlines() if line.startswith("bash ")]
+        for comparison in ("model_comparison", "cross_section_profile_comparison"):
+            stem = f"run_HERMES_{comparison}_plot_scripts"
+            args = {Path(c[1]).name: c[2:] for c in commands}
+            self.assertEqual(args[stem + "_e_d.sh"], ["--analysis", "HERMES_2012"])
+            self.assertEqual(args[stem + "_R_A.sh"], [])
+            config = self.analysis / "scripts/HERMES" / comparison / "R_A/RA_vs_zh_inputs.yaml"
+            self.assertEqual(json.loads(config.read_text())["analysis"], "HERMES_2007")
+
+    def test_independent_hermes_workflows(self):
+        result = self.execute("run_all_plot_scripts.sh", "--dry-run", "--hermes-ed-analysis",
+                              "HERMES_2011", "--hermes-ed-dataset", "trial", "--hermes-config", "ra.json")
+        self.assertIn("profile_comparison_plot_scripts_e_d.sh --analysis HERMES_2011 --dataset trial", result.stdout)
+        self.assertIn("profile_comparison_plot_scripts_R_A.sh --config ra.json", result.stdout)
+        self.assertEqual(result.stdout.count("HERMES_2011"), 1)
+
+    def test_hermes_wrapper_routes_each_input_to_one_workflow(self):
+        result = self.execute("run_HERMES_plot_scripts.sh", "--dry-run",
+                              "--analysis", "HERMES_2012", "--dataset", "run2",
+                              "--ed-input-dir", "profile data", "--ed-output-dir", "profile figures",
+                              "--model-ed-analysis", "legacy", "--model-config", "model.json",
+                              "--config", "profile.json")
+        commands = [shlex.split(line) for line in result.stdout.splitlines() if line.startswith("bash ")]
+        self.assertEqual(len(commands), 4)
+        self.assertTrue(all(Path(cmd[1]).name.startswith("run_HERMES_") for cmd in commands))
+        self.assertEqual(commands[0][2:], ["--analysis", "legacy"])
+        self.assertEqual(commands[1][2:], ["--config", "model.json"])
+        self.assertEqual(commands[2][2:], ["--analysis", "HERMES_2012", "--dataset", "run2",
+                                           "--input-dir", "profile data", "--output-dir", "profile figures"])
+        self.assertEqual(commands[3][2:], ["--config", "profile.json"])
+
+    def test_selected_hermes_wrapper_executes_only_requested_profile(self):
+        for path in self.analysis.glob("run_HERMES_*_plot_scripts_*.sh"):
+            path.write_text("exit 17\n")
+        profile = self.analysis / "run_HERMES_cross_section_profile_comparison_plot_scripts_e_d.sh"
+        profile.write_text("printf '%s\\n' \"$@\" > args.txt\n")
+        self.execute("run_HERMES_plot_scripts.sh", "--comparison", "profile", "--observable", "e_d",
+                     "--dataset", "run2", "--output-dir", "2012 figures", "--no-exp")
+        self.assertEqual((self.root / "args.txt").read_text().splitlines(),
+                         ["--analysis", "HERMES_2012", "--dataset", "run2",
+                          "--output-dir", "2012 figures", "--no-exp"])
+
+    def test_invalid_selection_fails_before_dispatch(self):
+        for options in (["--experiment", "CLAS", "--observable", "e_d"],
+                        ["--experiment", "HERMES", "--analysis", "auto", "--dataset", "trial"],
+                        ["--hermes-ed-analysis", "HERMES_2012", "--hermes-ed-dataset", "../invalid"]):
+            with self.subTest(options=options):
+                result = subprocess.run([sys.executable, self.analysis / "run_all_plot_scripts.py",
+                                         "--dry-run", *options], cwd=self.root, env=self.env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("bash ", result.stdout)
+
+    def test_clas_wrapper_retains_shared_figure_options(self):
+        result = self.execute("run_CLAS_plot_scripts.sh", "--dry-run", "--config", "custom.json",
+                              "--no-exp", "--title", "Title with spaces")
+        commands = [shlex.split(line) for line in result.stdout.splitlines() if line.startswith("bash ")]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertEqual(command[2:], ["--config", "custom.json", "--no-exp", "--title", "Title with spaces"])
+
+    def test_all_runner_continues_after_failure_and_summarizes_exit_codes(self):
+        launcher = self.analysis / "run_all_plot_scripts.py"
+        command = [sys.executable, str(launcher), "--times-output-dir", "plots [local]"]
+        preview = subprocess.run(command + ["--dry-run"], cwd=self.root, env=self.env,
+                                 text=True, capture_output=True, check=True)
+        commands = [shlex.split(line) for line in preview.stdout.splitlines() if line.startswith("bash ")]
+        self.assertEqual(commands[-1][-2:], ["--output-dir", "plots [local]"])
+        for step, (_, script, *_) in enumerate(commands, 1):
+            Path(script).write_text(f"echo 'launched {step}'\nexit {17 if step == 2 else 0}\n")
+        result = subprocess.run(command, cwd=self.root, env=self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("launched 9", result.stdout)
+        self.assertIn("HERMES / model comparison / R_A", result.stderr)
+        self.assertIn("Failed (exit 17)", result.stderr)
+        self.assertIn("8 completed, 1 failed", result.stderr)
+
+    def test_all_runner_colors_live_plot_messages(self):
+        for path in self.analysis.glob("*.sh"):
+            if path.name != "run_all_plot_scripts.sh":
+                path.write_text("exit 0\n")
+        launcher = self.analysis / "run_HERMES_model_comparison_plot_scripts_e_d.sh"
+        launcher.write_text(
+            "echo 'Wrote: plots/[Cu].pdf'\n"
+            "echo 'Wrote plots/times.png'\n"
+            "echo '[warn] Missing table'\n"
+            "echo '[warn] Empty input' >&2\n"
+            "echo 'plot.py:7: UserWarning: empty bin' >&2\n"
+            "echo '  draw()' >&2\n"
+            "echo 'Traceback (most recent call last):' >&2\n"
+            "echo 'ValueError: invalid data' >&2\n"
+            "echo '[warn] plot.py failed; continuing.' >&2\n"
+            "exit 1\n"
+        )
+        env = dict(self.env, FORCE_COLOR="1", TERM="xterm")
+        env.pop("NO_COLOR", None)
+        result = subprocess.run([sys.executable, self.analysis / "run_all_plot_scripts.py"],
+                                cwd=self.root, env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        for message in ("Wrote: plots/[Cu].pdf", "Wrote plots/times.png"):
+            self.assertIn(f"\x1b[32m{message}\x1b[0m", result.stdout)
+        self.assertIn("\x1b[33m[warn] Missing table\x1b[0m", result.stdout)
+        for message in ("[warn] Empty input", "plot.py:7: UserWarning: empty bin", "  draw()"):
+            self.assertIn(f"\x1b[33m{message}\x1b[0m", result.stderr)
+        for message in ("Traceback (most recent call last):", "ValueError: invalid data",
+                        "[warn] plot.py failed; continuing."):
+            self.assertIn(f"\x1b[31m{message}\x1b[0m", result.stderr)
 
 
 if __name__ == "__main__":

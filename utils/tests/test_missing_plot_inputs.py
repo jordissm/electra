@@ -132,12 +132,12 @@ class MissingPlotInputsTest(unittest.TestCase):
         self.assertFalse(list(output.glob("*.png")))
         self.assertIn("missing /CLAS_2021/zh_Q2_nu", result.stderr)
 
-    def test_emc_partial_measurements_plot_available_nucleus(self):
+    def test_emc_skips_table_without_copper(self):
         data = self.directory / "partial.csv"
         data.write_text("nucleus,z,R,error\nC,0.25,0.9,0.1\n")
         output, result = self.run_plot("EMC/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py",
                                        "--data-file", data)
-        self.assertTrue((output / "RA_vs_zh.png").is_file())
+        self.assertFalse((output / "RA_vs_zh.png").exists())
         self.assertIn("No EMC measurements supplied for Cu", result.stderr)
 
     def test_no_available_data_skips_figure_successfully(self):
