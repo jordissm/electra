@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from plot_inputs import MissingDataError, optional_data, warn_skip
+from plot_watermark import add_preliminary_watermark
 
 SELECTION = "HERMES_2007_FIG2_ZH_CHARGED_TIMES_V1"
 BASE = "/HERMES_2007/zh"
@@ -147,6 +148,7 @@ def plot_samples(
     if len(paths) != len(labels):
         raise ValueError("Supply one label per input YODA file")
     samples, available_labels = [], []
+    preliminary = False
     for path, label in zip(paths, labels):
         sample = optional_data(load_sample, path)
         if sample is None:
@@ -156,6 +158,8 @@ def plot_samples(
             continue
         samples.append(sample)
         available_labels.append(label)
+        if re.search(r"\b(?:HERMES|EMC)\b", label, re.IGNORECASE) or {"HERMES", "EMC"}.intersection(Path(path).parts):
+            preliminary = True
     if not samples:
         warn_skip("No available data for hadronization-time figure")
         return []
@@ -226,6 +230,8 @@ def plot_samples(
     ]
     axis.legend(handles=setup_handles + time_handles, fontsize=7.5, frameon=False)
     figure.tight_layout()
+    if preliminary:
+        add_preliminary_watermark(figure)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     outputs = []

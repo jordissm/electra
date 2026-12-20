@@ -357,8 +357,11 @@ config with `--comparison cross-section-profile` (`formation-time` remains a
 compatibility alias). Existing $R_A(z_h)$ grids and the
 poster script use the same selected event counts and exact bin alignment.
 Different selection/acceptance/beam annotations across targets are rejected.
-The separate `e_d` plotting scripts continue to read the generic spectra for
-their existing multiplicity comparisons.
+The `e_d` scripts default to `HERMES_2012` and write all deuterium spectra
+under `e_d/<analysis>/<dataset>/`. Use `--analysis legacy` for historical
+generic spectra. See the [plotting guide](../../analysis/scripts/README.md)
+for named datasets and the available observables. YAML ratio inputs use the
+analyzer's normalized multiplicities and event-level errors directly.
 
 For pooled charged-hadron mean production and formation times versus $z_h$,
 see the [time analysis guide](times-vs-zh.md). The C++ analyzer reads the OSCAR

@@ -1,6 +1,6 @@
 version: 1
 name: HERMES_2012
-description: Supplied table cuts only; illustrative bins, no angular acceptance.
+description: Deuterium spectra with the supplied cuts and no angular acceptance.
 beam: {energy: 27.6, mass: 0.00051099895, direction: -z}
 frame: TRF
 species:
@@ -18,8 +18,25 @@ hadron_cuts:
   pT2: {max: 1.44}
 histograms:
   - name: zh
+    normalization: per_total_dis
     axes:
       - {variable: zh, min: 0, max: 1, bins: 10, density: true}
+  # Match the e+d plotters' bin edges. All slices use the same accepted DIS sample.
+  - name: pt_zh
+    normalization: per_total_dis
+    axes:
+      - {variable: pT, edges: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.2], density: true}
+      - &zh_slices {variable: zh, edges: [0.2, 0.3, 0.4, 0.6, 0.8], density: true}
+  - name: Q2_zh
+    normalization: per_total_dis
+    axes:
+      - {variable: Q2, edges: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3.2, 5.5, 10], density: true}
+      - *zh_slices
+  - name: xb_zh
+    normalization: per_total_dis
+    axes:
+      - {variable: xB, edges: [0.023, 0.04, 0.055, 0.075, 0.1, 0.14, 0.2, 0.3, 0.4, 0.6], density: true}
+      - *zh_slices
   - name: pt2_zh_xb
     axes:
       - {variable: pT2, edges: [0, 0.1, 0.3, 0.6, 1, 1.44], density: true}

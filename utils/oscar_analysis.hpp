@@ -286,7 +286,9 @@ class GenericAnalysis {
       if (definition["kind"]) h.kind = definition["kind"].as<std::string>();
       if (h.kind != "multiplicity" && h.kind != "profile") throw std::runtime_error("kind must be multiplicity or profile");
       if (definition["normalization"]) h.normalization = definition["normalization"].as<std::string>();
-      if (h.normalization != "per_dis" && h.normalization != "counts") throw std::runtime_error("normalization must be per_dis or counts");
+      if (h.normalization != "per_dis" && h.normalization != "per_total_dis" && h.normalization != "counts") {
+        throw std::runtime_error("normalization must be per_dis, per_total_dis or counts");
+      }
       if (h.kind == "profile") {
         if (definition["normalization"]) throw std::runtime_error("Profiles are pooled hadron means; omit normalization");
         h.quantity = definition["quantity"].as<std::string>();
@@ -335,8 +337,13 @@ class GenericAnalysis {
     for (auto& h : histograms) {
       h.accepted = passes(h.eventCuts);
       for (auto& counts : h.eventCounts) std::fill(counts.begin(), counts.end(), 0.0);
-      std::fill(h.denominators.begin(), h.denominators.end(), false);
       if (!h.accepted) continue;
+      if (h.normalization == "per_total_dis") {
+        // Particle binning still selects the numerator. Every other cell sees
+        // this accepted event with zero hadrons, including in the error estimate.
+        std::fill(h.denominators.begin(), h.denominators.end(), true);
+        continue;
+      }
       if (!timeColumns && (h.quantity == "prod_time" || h.quantity == "form_time" || h.quantity == "formation_interval")) ++h.missingTimeEvents;
       for (std::size_t flat = 0; flat < h.denominators.size(); ++flat) {
         const auto index = h.indices(flat);
@@ -448,6 +455,7 @@ class GenericAnalysis {
         annotations << "DensityAxes:";
         for (const auto& axis : h.axes) if (axis.density) annotations << ' ' << axis.variable;
         annotations << '\n';
+        if (h.normalization == "per_total_dis") annotations << "DISDenominator: total_accepted\n";
         for (std::size_t s = 0; s < h.species.size(); ++s) {
           Hist1D numerator(h.axes[0].edges), denominator(h.axes[0].edges), normalized(h.axes[0].edges), covariance(h.axes[0].edges);
           double sliceVolume = 1;
@@ -484,7 +492,7 @@ class GenericAnalysis {
                       annotations.str() + "Normalization: raw_hadrons\nSecondMoment: EventHadronCountSquared\n");
             if (weighting == "metadata") writeHist(out, covariance, base + "/sum_w2_n" + suffix, 1.0,
                 annotations.str() + "Statistic: SumEventWeightSquaredTimesHadronCount\n");
-            if (h.normalization == "per_dis") writeHist(out, normalized, base + "/multiplicity" + suffix, 1.0,
+            if (h.normalization != "counts") writeHist(out, normalized, base + "/multiplicity" + suffix, 1.0,
                 annotations.str() + "Normalization: per_DIS\nUncertainty: EventRatioStandardError\nEmptyBins: nan\n");
           } else {
             const auto path = base + "/mean_" + h.quantity + suffix;

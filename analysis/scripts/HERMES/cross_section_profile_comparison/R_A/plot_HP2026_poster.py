@@ -8,11 +8,13 @@ from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 
 from plot_RA_vs_zh import (
     full_hist_path,
+    ratio_base,
     load_sim_ra,
     load_yaml_config,
     scenario_defs_from_config,
 )
 from plot_inputs import warn_skip
+from plot_watermark import add_preliminary_watermark
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -67,6 +69,7 @@ def main():
         default=None,
         help="Override histogram pattern from the config.",
     )
+    ap.add_argument("--no-exp", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--raw", action="store_true", help="Use RAW histogram paths.")
     ap.add_argument(
         "--no-errorbars", action="store_true", help="Disable simulation bands."
@@ -97,9 +100,7 @@ def main():
 
     nucleus = "Xe"
     particles = ["p", "pbar"]
-    hist_base = args.hist_base or str(
-        config.get("histogram_base", "/HERMES_2007/zh/multiplicity")
-    )
+    hist_base = ratio_base(config, args.hist_base)
     hist_pattern = args.hist_pattern or str(
         config.get("histogram_pattern", "{base}_{species}")
     )
@@ -217,6 +218,7 @@ def main():
     fig.subplots_adjust(wspace=0.0)
     os.makedirs(args.output_dir, exist_ok=True)
     output_stem = os.path.splitext(args.output_filename)[0]
+    add_preliminary_watermark(fig)
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)

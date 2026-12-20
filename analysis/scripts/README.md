@@ -4,7 +4,7 @@ Choose the experiment first, then the comparison and observable:
 
 ```text
 HERMES/
-  hermes2007.py                       HERMES Fig. 2 selection/count reader
+  hermes2007.py                       YAML and historical Fig. 2 ratio reader
   plot_hermes_fig2.py                 z_h, nu and Q2 comparisons
   cross_section_profile_comparison/
     R_A/                             nuclear multiplicity ratios and poster
@@ -21,7 +21,7 @@ CLAS/
 EMC/
   emc1991.py                         single-energy EMC charged-hadron multiplicity reader
   cross_section_profile_comparison/
-    R_A/                             EMC Fig. 4 / eHIJING Fig. 18, C/Cu/Sn
+    R_A/                             EMC Fig. 4 / eHIJING Fig. 18, Cu
   model_comparison/
     R_A/                             the same charged-hadron figure, comparing transport models
 experiment_comparison/
@@ -38,12 +38,130 @@ The time comparison uses multiple experiments, so it lives under
 Experimental tables live under `analysis/experimental_data/<EXPERIMENT>/`.
 Simulation inputs live under `analysis/output/data/<EXPERIMENT>/` and figures
 under `analysis/output/plots/<EXPERIMENT>/`, followed by the comparison and
-observable directories. HERMES e+d plots use the deuterium files in
-`data/HERMES/<COMPARISON>/R_A/d/` and experimental tables in
-`analysis/experimental_data/HERMES/R_A/d/`; their figures go to
-`plots/HERMES/<COMPARISON>/R_A/` beneath `analysis/output/`, alongside the
-nuclear-ratio figures. Input paths in plot
-configs resolve relative to the config file, independently of the working directory.
+observable directories. Input paths in plot configs resolve relative to the
+config file, independently of the working directory.
+
+## Choose an analysis and dataset
+
+The analyzer sets the cuts and bins. Plotting selects existing YODA results by
+the analysis YAML's `name` field. Both HERMES comparisons default to
+`HERMES_2012` for e+d and `HERMES_2007` for nuclear ratios. To run the
+deuterium profiles alone, use
+
+```bash
+bash analysis/run_HERMES_plot_scripts.sh --comparison profile --observable e_d
+```
+
+Both e+d launchers accept `--analysis NAME`, `--dataset NAME`, `--input-dir DIR`,
+`--output-dir DIR` and `--no-exp`. Keep independent runs under the following
+paths relative to `analysis/output/`.
+
+```text
+data/HERMES/<comparison>/e_d/<analysis>/<dataset>/*.yoda
+plots/HERMES/<comparison>/e_d/<analysis>/<dataset>/*.{pdf,png}
+```
+
+For example, place the next set of profiles in
+`data/HERMES/cross_section_profile_comparison/e_d/HERMES_2012/run2/` and
+append `--dataset run2` to the command above. The profile launcher compares
+`profile_000000.yoda` (late formation) and `profile_000005.yoda` (early formation).
+The model launcher uses the three model filenames listed below.
+An explicit `--input-dir` points directly at the directory of YODA files.
+
+The e+d launchers look first in `data/HERMES/<comparison>/e_d/HERMES_2012/default/`.
+They also accept the original `data/HERMES/<comparison>/R_A/d/` location if
+the default dataset directory is absent. Named datasets never fall back.
+Use `--analysis auto` to infer the analysis from files in the original location
+or an explicit input directory. Direct Python calls support `--profile-files`
+and its older alias `--tau-files`.
+
+All four spectra (`dndptdz`, `dndQ2dz`, `dndxbdz`, `dndz`) belong under
+`plots/HERMES/<comparison>/e_d/<analysis>/<dataset>/`. For historical
+`/ELECTRA_MC_2026_*` inputs, select `--analysis legacy`. The corresponding
+figures live under `e_d/legacy/default/`.
+
+The [2012 configuration](../configs/hermes_2012_analysis_input.yaml) provides
+`zh`, `pt_zh`, `Q2_zh` and `xb_zh`. Each spectrum uses the total accepted DIS
+event count. The three double-differential spectra divide by both bin widths
+in the four z intervals with edges 0.2, 0.3, 0.4, 0.6 and 0.8. The Q2 and xB
+plotters check for `DISDenominator: total_accepted` before using the values
+and event-level errors. The lower panels interpolate between positive
+simulation points at the HEPData positions.
+
+For older YODA files containing only `zh` and `pt2_zh_xb`, rebuild the
+[YAML analyzer](../../docs/analysis/yaml-oscar.md#build-and-run) and reanalyze
+the original OSCAR files with their matching DIS metadata. Use the updated
+2012 YAML for every sample in the dataset. Missing spectra are skipped and
+existing plots are left in place. Use a named dataset to preserve older figures.
+
+### Nuclear ratios
+
+Pass `--config FILE` and optionally `--output-dir DIR` to the ratio launchers.
+Set the top-level `analysis` in a plot config to the analyzer's name.
+HERMES defaults to `HERMES_2007`, CLAS to `CLAS_2021`, and EMC can identify
+the beam from the standard analysis names or use an explicit `analysis` per
+sample. The published panels retain their own axis and species requirements.
+HERMES Fig. 2 runs only for 2007. For a custom HERMES profile comparison,
+a config can contain
+
+```json
+{
+  "analysis": "HERMES_2011",
+  "profile_directory": "/path/to/run1",
+  "nuclei": ["He", "Ne", "Kr", "Xe"],
+  "particles": ["pip", "pim", "kp", "km"]
+}
+```
+
+Place matched filenames under `run1/d/`, `run1/He/`, etc., or supply
+`scenarios` with individual paths as in the model config. Use `--no-exp` when
+the experimental selection is inapplicable. Both targets must use the same
+analysis definition and bin edges. A 2012 deuterium file cannot supply the
+denominator for a 2007 nucleus. Keep the original 2007 deuterium files in
+`R_A/d/` when using dedicated 2012 datasets.
+
+## Run selected workflows
+
+The experiment wrappers use the same runner as `run_all_plot_scripts.sh`.
+From the repository root, run only the HERMES 2012 deuterium profile figures with
+
+```bash
+bash analysis/run_HERMES_plot_scripts.sh \
+  --comparison profile --observable e_d
+```
+
+Append `--dataset run2` to select a named run, or use `--input-dir DIR` to
+read an existing directory of deuterium YODA files. For this single workflow
+`--output-dir DIR` sets the figure destination. Add `--dry-run` to inspect
+the command without writing figures.
+
+The equivalent Python command is
+
+```bash
+python3 analysis/run_all_plot_scripts.py --experiment HERMES \
+  --comparison profile --observable e_d
+```
+
+Omit both filters to run all four HERMES comparisons. For example, preview
+2012 e+d profiles alongside the existing models and nuclear ratios with
+
+```bash
+bash analysis/run_HERMES_plot_scripts.sh --dry-run
+```
+
+When both comparisons run, `--analysis` and `--dataset` apply to e+d profiles.
+Use `--model-ed-analysis` and `--model-ed-dataset` for the e+d models. Separate
+directory overrides are `--ed-input-dir`, `--ed-output-dir`,
+`--model-ed-input-dir` and `--model-ed-output-dir`. Ratio configs use
+`--config` for profiles and `--model-config` for models. When only
+`--comparison model` is selected, the short options apply to that comparison.
+`--no-exp` omits experimental points in the selected HERMES plots.
+
+The global runner accepts `--experiment HERMES|CLAS|EMC`, `--comparison
+profile|model` and `--observable e_d|R_A`. Any of these filters omits the
+cross-experiment time comparison. CLAS and EMC have only `R_A` workflows.
+Their experiment wrappers also accept `--comparison` and `--dry-run` and
+continue to forward shared figure options.
 
 ## Run every plotting workflow
 
@@ -52,6 +170,16 @@ From the repository root:
 ```bash
 bash analysis/run_all_plot_scripts.sh
 ```
+
+Rich, installed with the ELECTRA Python package, provides colored output and
+a results table. The runner falls back to plain text when Rich is unavailable.
+The Bash entry point forwards options to `analysis/run_all_plot_scripts.py`.
+It uses `PYTHON` when set, then an active virtual or Conda environment, then
+`python3` on PATH.
+Each numbered heading identifies the workflow producing the messages below it.
+In a color terminal, file-write confirmations appear in green, warnings in yellow,
+and failures in red, including tracebacks and individual plot failures.
+The final summary reports completed and failed workflows.
 
 The runner invokes all four HERMES model/profile workflows (including the
 poster and Fig. 2 plots), both CLAS workflows with three pion figures each,
@@ -70,6 +198,14 @@ containing production and formation curves for CLAS, HERMES, and EMC to
 with `bash analysis/run_hadronization_comparison_times_vs_zh.sh`; it uses the
 same input and output defaults as the all-plots runner.
 
+Use `--hermes-ed-dataset run2` for a named HERMES 2012 profile dataset.
+Override the default with `--hermes-ed-analysis NAME`. The model equivalents are
+`--hermes-model-ed-analysis` and `--hermes-model-ed-dataset`. Use
+`--hermes-config` and `--hermes-model-config` independently for the ratio inputs. To override HERMES
+directories in a full run, use `--hermes-ed-input-dir`, `--hermes-ed-output-dir`
+or `--hermes-ra-output-dir` for profiles and replace `--hermes-` with
+`--hermes-model-` for models. `--hermes-no-exp` hides HERMES measurements.
+
 The CLAS workflows use their supplied `RA_vs_zh_inputs.yaml` by default and plot
 the published data when simulation inputs are unavailable. Use `--clas-data-only`
 to omit simulation overlays from both comparisons, `--clas-config FILE` to select
@@ -81,8 +217,10 @@ config. The time comparison uses the local
 the command line resolve relative to your working directory.
 
 Use `--dry-run` to inspect all nine commands without creating figures or
-`--help` for the options. Set `PYTHON=/path/to/python` to select an interpreter
-with Matplotlib. The runner reads existing analysis outputs; it does not
+`--help` for the options. By default the plots use the runner’s interpreter.
+Set `PYTHON=/path/to/python` to select a plot interpreter with Matplotlib.
+The Bash entry point also uses `PYTHON` to start the runner.
+The runner reads existing analysis outputs; it does not
 generate simulation events.
 
 The EMC workflow reads `analysis/experimental_data/EMC/R_A/Fig4.csv`, which
@@ -103,7 +241,7 @@ bash analysis/run_EMC_model_comparison_plot_scripts_R_A.sh
 ```
 
 The CLAS launcher produces the inclusive pion figure and both Q2/nu-binned pion
-figures. The EMC launcher produces the C/Cu/Sn charged-hadron figure. The model
+figures. The EMC launcher produces the Cu charged-hadron figure. The model
 entry points reuse the profile plotters' layouts, experimental tables, ratio
 readers, uncertainty handling, and missing-input behavior. Each model directory
 contains its own `RA_vs_zh_inputs.yaml`, loaded by default by both the launcher
@@ -256,8 +394,8 @@ acceptance or additional model is introduced.
 
 ## EMC Fig. 4 / eHIJING Fig. 18
 
-The EMC plot uses adjoining C, Cu, and Sn panels with the same thin frames,
-profile colors/line styles, in-panel h+/- label, and legend in the first panel.
+The EMC plot shows Cu relative to deuterium. It uses the CLAS axis ranges,
+profile colors and line styles, upper-right particle label, and lower-left legend.
 The references are [the EMC publication](https://doi.org/10.1007/BF01412322)
 and [eHIJING Fig. 18](https://arxiv.org/abs/2304.10779). Original experimental
 values have not been filled in: the empty `Fig4.example.csv` documents the
@@ -284,7 +422,7 @@ share one EMC legend symbol when both are supplied.
 
 For simulation overlays, pass `--config` with the adjacent
 `RA_vs_zh_inputs.yaml`. Discovery expects
-`<profile_directory>/{100,280}/{d,C,Cu,Sn}/profile_XXXXXX.yoda`, matching each
+`<profile_directory>/{100,120,200,280}/{d,Cu}/profile_XXXXXX.yoda`, matching each
 available target to deuterium at the same energy and profile ID. Missing
 target/energy combinations are not synthesized. Explicit scenarios use:
 
@@ -308,7 +446,7 @@ target/energy combinations are not synthesized. Explicit scenarios use:
 ```
 
 The existing EMC YAML analyzer configurations provide
-`/EMC_100/zh/multiplicity_charged` or `/EMC_280/zh/multiplicity_charged`.
+`/EMC_<energy>/zh/multiplicity_charged` at 100, 120, 200 and 280 GeV.
 The reader requires matching provenance, bins, beam energy, and a muon beam,
 and propagates the analyzer's event-level errors. Each target/deuterium pair
 uses one beam energy; 100 and 280 GeV curves are shown separately with circle

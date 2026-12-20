@@ -1,5 +1,5 @@
 {
-  "histogram_base": "/HERMES_2007/zh/multiplicity",
+  "analysis": "HERMES_2007",
   "histogram_pattern": "{base}_{species}",
   "particles": ["pip", "pi0", "pim", "kp", "km", "p", "pbar"],
   "nuclei": ["He", "Ne", "Kr", "Xe"],

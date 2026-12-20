@@ -17,7 +17,9 @@ from matplotlib.ticker import AutoMinorLocator, LogLocator, NullFormatter
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ANALYSIS_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
 sys.path.insert(0, str(Path(ANALYSIS_DIR) / "scripts"))
-from plot_inputs import MissingDataError, available_file, optional_data, warn_skip
+from plot_inputs import MissingDataError, optional_data, warn_skip
+from plot_watermark import add_preliminary_watermark
+from HERMES.spectra import configure, spectrum
 
 
 class DataLegendHandle:
@@ -77,61 +79,6 @@ class HandlerDataLegend(HandlerBase):
             transform=trans,
         )
         return [box, err, cap_low, cap_high, marker]
-
-
-def parse_yoda_histo1d_v2(path: str, hist_path: str) -> Dict[str, object]:
-    in_block = False
-    in_table = False
-    scaled_by = None
-    bins: List[Tuple[float, float, float, float, float, float, float]] = []
-
-    with open(path, "r") as f:
-        for line in f:
-            line = line.rstrip("\n")
-            if line.startswith("BEGIN YODA_HISTO1D_V2 "):
-                in_block = line.split(" ", 3)[-1].strip() == hist_path
-                in_table = False
-                continue
-            if not in_block:
-                continue
-            if line.startswith("END YODA_HISTO1D_V2"):
-                break
-            if line.startswith("ScaledBy:"):
-                try:
-                    scaled_by = float(line.split(":", 1)[1].strip())
-                except ValueError:
-                    scaled_by = None
-                continue
-            if line.startswith("# xlow"):
-                in_table = True
-                continue
-            if not in_table or not line or line.startswith("#"):
-                continue
-
-            parts = line.split()
-            if len(parts) < 6:
-                continue
-            xlow = float(parts[0])
-            xhigh = float(parts[1])
-            sumw = float(parts[2])
-            sumw2 = float(parts[3])
-            sumwx = float(parts[4])
-            sumwx2 = float(parts[5])
-            num_entries = float(parts[6]) if len(parts) >= 7 else 0.0
-            bins.append((xlow, xhigh, sumw, sumw2, sumwx, sumwx2, num_entries))
-
-    if not bins:
-        raise MissingDataError(f"Did not find bins for hist '{hist_path}' in '{path}'")
-    return {"scaledBy": scaled_by, "bins": bins}
-
-
-def build_xy(bins: List[Tuple[float, float, float, float, float, float, float]]):
-    xs, ys, yerrs = [], [], []
-    for xlow, xhigh, sumw, sumw2, _sumwx, _sumwx2, _nent in bins:
-        xs.append(0.5 * (xlow + xhigh))
-        ys.append(sumw)
-        yerrs.append(math.sqrt(sumw2) if sumw2 >= 0 else 0.0)
-    return xs, ys, yerrs
 
 
 def tag_zh(zlo: float, zhi: float) -> str:
@@ -306,7 +253,7 @@ def bin_spans_from_edges(
 def main():
     ap = argparse.ArgumentParser(
         description=(
-            "Plot dN/(dx_B dz_h) vs x_B in multiple zh bins from Rivet YODA "
+            "Plot dN/(dx_B dz_h) vs x_B in multiple zh bins from YODA "
             "using the simulation-comparison style."
         )
     )
@@ -330,8 +277,8 @@ def main():
     )
     ap.add_argument(
         "--hist-base",
-        default="/ELECTRA_MC_2026_DNDXBDZ/dN_dxbdz",
-        help="Base histogram path inside YODA (default: /ELECTRA_MC_2026_DNDXBDZ/dN_dxbdz).",
+        default=None,
+        help="Override the detected histogram base (legacy default: /ELECTRA_MC_2026_DNDXBDZ/dN_dxbdz).",
     )
     ap.add_argument(
         "--hist-pattern",
@@ -391,14 +338,7 @@ def main():
         ),
     )
     ap.add_argument(
-        "--output-dir",
-        default=os.path.join(
-            ANALYSIS_DIR, "output", "plots", "HERMES", "model_comparison", "R_A"
-        ),
-        help=(
-            "Directory for the output image (default: "
-            "analysis/output/plots/HERMES/model_comparison/R_A)."
-        ),
+        "--output-dir", default=None, help="Override the analysis-specific plot directory.",
     )
     ap.add_argument(
         "--output-filename",
@@ -408,7 +348,7 @@ def main():
     ap.add_argument("--xlabel", default=r"$x_B$", help="X label")
     ap.add_argument(
         "--ylabel",
-        default=r"$\displaystyle{\frac{1}{N_{\mathrm{ev}}}\frac{dN}{dx_B\,dz_h}}$",
+        default=r"${\frac{1}{N_{\mathrm{ev}}}\frac{dN}{dx_B\,dz_h}}$",
         help="Y label (left panel)",
     )
     ap.add_argument(
@@ -427,7 +367,8 @@ def main():
     )
     ap.add_argument("--title", default="", help="Optional suptitle")
 
-    args = ap.parse_args()
+    args = configure(ap, "dndxbdz", "/ELECTRA_MC_2026_DNDXBDZ/dN_dxbdz",
+                     "model_comparison")
 
     zh_bins: List[Tuple[float, float]] = []
     for tok in args.zh_bins:
@@ -558,7 +499,7 @@ def main():
             color = zh_colors[iz % len(zh_colors)]
             scale_label = "" if zh_scale == 1 else rf" $\times {zh_scale:g}$"
             zh_label = rf"${zlo:g}<z_h<{zhi:g}${scale_label}"
-            hist_path = full_hist_path(args.hist_base, suf, zh_tag)
+            hist_path = full_hist_path(args.hist_base, suf, zh_tag) if args.hist_base else None
 
             exp_points = None
             if not args.no_exp:
@@ -583,10 +524,10 @@ def main():
 
             for paths, _scenario_label, linestyle in scenario_defs:
                 for yp in paths:
-                    d = optional_data(parse_yoda_histo1d_v2, yp, hist_path)
-                    if d is None:
+                    values = optional_data(spectrum, yp, args, suf, hist_path, (zlo, zhi))
+                    if values is None:
                         continue
-                    xs, ys, yerrs = build_xy(d["bins"])
+                    xs, ys, yerrs = values
                     xs_p, ys_p, yerrs_p = positive_points(
                         xs, ys, yerrs, zh_scale / args.scale
                     )
@@ -722,6 +663,7 @@ def main():
     fig.subplots_adjust(wspace=0.00, hspace=0.00)
     os.makedirs(args.output_dir, exist_ok=True)
     output_stem = os.path.splitext(args.output_filename)[0]
+    add_preliminary_watermark(fig)
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)

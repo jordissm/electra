@@ -1,0 +1,88 @@
+"""Match HERMES e+d panels to actual analyzer axes and z slices."""
+
+import math
+from pathlib import Path
+
+from plot_inputs import MissingDataError, warn_skip
+from yoda_inputs import multiplicity, read_file, select_analysis, xy
+
+DEFAULT_ED_ANALYSIS = "HERMES_2012"
+
+# Dashed early and solid late curves also match the legacy tau filenames.
+FORMATION = {"000005": ("Early formation", "--"), "000000": ("Late formation", "-")}
+AXES = {"dndz": "zh", "dndptdz": "pT", "dndQ2dz": "Q2", "dndxbdz": "xB"}
+
+
+def matching_histograms(path, analysis, axis):
+    histograms, _ = read_file(path)
+    for name, hist in histograms.items():
+        if not name.startswith(f"/{analysis}/") or "/multiplicity_" not in name:
+            continue
+        meta = hist["annotations"]
+        dimensions = 1 if axis == "zh" else 2
+        if meta.get("Axis") != axis or meta.get("Dimensions") != str(dimensions):
+            continue
+        if dimensions == 2 and not meta.get("Slice1", "").startswith("zh "):
+            continue
+        yield name, meta
+
+
+def configure(parser, observable, legacy_base, comparison):
+    parser.add_argument("--analysis", default=DEFAULT_ED_ANALYSIS,
+                        help="YAML name (default: %(default)s), legacy, or auto from input metadata")
+    args = parser.parse_args()
+    files = (args.profile_files if hasattr(args, "profile_files") else
+             args.ehijing_decays + args.smash_decays_only + args.smash_decays_collisions)
+    args.analysis = select_analysis(files, args.analysis)
+    args.axis = AXES[observable]
+    if not args.no_exp and not Path(args.hepdata_dir).is_dir():
+        warn_skip(f"Missing HERMES data directory {args.hepdata_dir}")
+        args.no_exp = True
+    if args.analysis == "legacy":
+        args.hist_base = args.hist_base or legacy_base
+    else:
+        if args.raw:
+            parser.error("--raw cannot be used for per-DIS YAML multiplicities")
+        if not args.title:
+            args.title = args.analysis.replace("_", " ")
+            if not args.no_exp:
+                args.title += "   (simulation interpolated for ratios)"
+        args.ylabel = args.ylabel.replace(r"N_{\mathrm{ev}}", r"N_{\mathrm{DIS}}")
+    if args.output_dir is None:
+        subdir = Path("e_d") / args.analysis / "default"
+        args.output_dir = Path(__file__).resolve().parents[2] / "output/plots/HERMES" / comparison / subdir
+    return args
+
+
+def spectrum(path, args, species, hist_path, zh=None):
+    histograms, _ = read_file(path)
+    if args.analysis == "legacy":
+        hist = histograms.get(hist_path)
+        if not hist or not hist["bins"]:
+            raise MissingDataError(f"{path}: missing {hist_path}")
+        return xy(hist["bins"])
+
+    matches = []
+    for name, meta in matching_histograms(path, args.analysis, args.axis):
+        if not name.endswith(f"/multiplicity_{species}") or (args.hist_base and name != hist_path):
+            continue
+        if zh is not None:
+            _, lo, hi = meta["Slice1"].split()
+            if not (math.isclose(float(lo), zh[0]) and math.isclose(float(hi), zh[1])):
+                continue
+        if set(meta.get("DensityAxes", "").split()) != {args.axis, "zh"}:
+            raise ValueError(f"{path}: incompatible density axes at {name}")
+        if (args.analysis == "HERMES_2012" and args.axis in ("Q2", "xB")
+                and meta.get("DISDenominator") != "total_accepted"):
+            raise ValueError(f"{path}: {name} requires normalization: per_total_dis")
+        if (meta.get("TargetZ"), meta.get("TargetA")) != ("1", "2"):
+            raise ValueError(f"{path}: expected deuterium at {name}")
+        if meta.get("Frame") != "TRF" or not math.isclose(float(meta["BeamEnergyGeV"]), 27.6):
+            raise ValueError(f"{path}: expected HERMES 27.6 GeV TRF at {name}")
+        matches.append(name)
+    if not matches:
+        raise MissingDataError(f"{path}: missing {args.analysis} {args.axis} spectrum for {species}, z={zh}")
+    if len(matches) > 1:
+        raise ValueError(f"{path}: ambiguous spectra {matches}, specify --hist-base")
+    bins, _ = multiplicity(path, matches[0])
+    return xy(bins)

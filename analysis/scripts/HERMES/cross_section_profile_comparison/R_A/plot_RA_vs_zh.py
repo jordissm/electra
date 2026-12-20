@@ -18,17 +18,18 @@ from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from hermes2007 import load_ratio
+from hermes2007 import load_ratio, ratio_base
 from plot_inputs import optional_data, warn_skip
+from plot_watermark import add_preliminary_watermark
 
 # Match the GP profiles, with distinct styles for the early/late limits.
 PROFILE_STYLES = {
-    "000000": ("Early formation", "darkorange", (0, (7, 2, 1, 2, 1, 2))),
+    "000000": ("Late formation", "darkorange", (0, (7, 2, 1, 2, 1, 2))),
     "000001": ("Profile A", "blue", "-."),
     "000002": ("Profile B", "red", ":"),
     "000003": ("Profile C", "purple", "--"),
     "000004": ("Mean", "green", "-"),
-    "000005": ("Late formation", "saddlebrown", (0, (7, 3))),
+    "000005": ("Early formation", "saddlebrown", (0, (7, 3))),
 }
 
 
@@ -336,7 +337,7 @@ def scenario_label(scenario: Dict[str, object], deuterium_path: str) -> str:
     return formation_time_label_from_path(deuterium_path)
 
 
-def scenario_defs_from_config(config: Dict[str, object], config_dir: str):
+def scenario_defs_from_config(config: Dict[str, object], config_dir: str, *, profile_styles=PROFILE_STYLES):
     raw_scenarios = config.get("scenarios")
     if raw_scenarios is None and isinstance(config.get("profile_directory"), str):
         profile_dir = resolve_path(config["profile_directory"], config_dir)
@@ -386,13 +387,14 @@ def scenario_defs_from_config(config: Dict[str, object], config_dir: str):
             str(nucleus): resolve_path(str(path), config_dir)
             for nucleus, path in nuclei.items()
         }
-        pid = os.path.splitext(os.path.basename(deuterium))[0].removeprefix("profile_")
-        _, default_color, default_linestyle = PROFILE_STYLES.get(
-            pid, ("", colors[i % len(colors)], linestyles[i % len(linestyles)])
+        pid = Path(deuterium).stem.removeprefix("profile_").removeprefix("p_")
+        label, default_color, default_linestyle = profile_styles.get(
+            pid, (None, colors[i % len(colors)], linestyles[i % len(linestyles)])
         )
         scenarios.append(
             {
-                "label": scenario_label(scenario, deuterium),
+                "profile_id": pid,
+                "label": scenario_label(scenario, deuterium) if scenario.get("label") or label is None else label,
                 "linestyle": scenario.get("linestyle", default_linestyle),
                 "color": scenario.get("color", default_color),
                 "deuterium": deuterium,
@@ -422,9 +424,10 @@ def load_sim_ra(scenario, nucleus: str, species: str, hist_path: str):
         print(f"[warn] Missing {nucleus} YODA file: {nucleus_path}")
         return None
 
-    if hist_path != f"/HERMES_2007/zh/multiplicity_{species}":
-        raise ValueError("R_A requires /HERMES_2007/zh histograms; regenerate the analyzer output")
-    return optional_data(load_ratio, nucleus_path, deuterium, "zh", species)
+    match = re.fullmatch(rf"/([A-Za-z0-9_-]+)/zh/multiplicity_{re.escape(species)}", hist_path)
+    if not match:
+        raise ValueError("R_A requires /<analysis>/zh/multiplicity_<species>")
+    return optional_data(load_ratio, nucleus_path, deuterium, "zh", species, match[1])
 
 
 def main():
@@ -514,9 +517,7 @@ def main():
     particles = list(
         config.get("particles", ["pip", "pi0", "pim", "kp", "km", "p", "pbar"])
     )
-    hist_base = args.hist_base or str(
-        config.get("histogram_base", "/HERMES_2007/zh/multiplicity")
-    )
+    hist_base = ratio_base(config, args.hist_base)
     hist_pattern = args.hist_pattern or str(
         config.get("histogram_pattern", "{base}_{species}")
     )
@@ -745,6 +746,7 @@ def main():
     fig.subplots_adjust(wspace=0.00, hspace=0.00)
     os.makedirs(args.output_dir, exist_ok=True)
     output_stem = os.path.splitext(args.output_filename)[0]
+    add_preliminary_watermark(fig)
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)

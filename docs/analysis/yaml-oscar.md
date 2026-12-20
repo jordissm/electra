@@ -289,10 +289,22 @@ simulation's decay settings or physics model.
 
 ## Denominators, errors, and output
 
-For each multidimensional cell the denominator contains events passing that
-histogram's event cuts and **all its event-variable bins**. Hadron-variable
-bins never restrict the DIS denominator. In particular, a zero-hadron event
-still contributes, and a `zh` axis uses the same DIS sample in every bin.
+With the default `normalization: per_dis`, the denominator contains events
+passing the histogram's event cuts and **all its event-variable bins**.
+Hadron-variable bins never restrict the DIS denominator.
+
+Use `normalization: per_total_dis` on a multiplicity histogram to give every
+bin and slice the same denominator. All events passing that histogram's
+event cuts contribute, including events outside the plotted range. The
+numerator still requires the particle to fall in the bin and pass the hadron
+cuts. An accepted event with no qualifying particles in a bin contributes a
+zero to that bin's event count and uncertainty calculation. With metadata
+weighting the denominator is the sum of accepted event weights.
+
+For example, the HERMES 2012 `Q2_zh` histogram divides the hadron count by
+`N_DIS,total * delta_Q2 * delta_zh`. Its YODA blocks carry
+`DISDenominator: total_accepted`. Normalized outputs retain
+`Normalization: per_DIS` for both denominator choices.
 
 Multiplicities are accumulated as event hadron counts `n_e`, not as independent
 hadron trials. Unit-weight errors are the standard error of those event
@@ -333,8 +345,8 @@ in both. Weighted runs additionally write `sum_w2_n_*` with `sum(w^2*n)` in
 raw accumulators. Normalized histograms store the squared standard error in
 `sumw2`. Recompute normalized results after merging raw accumulators; adding
 normalized histogram values does not combine independent runs correctly.
-The repeated DIS bins are normalization counters, so summing them across
-hadron bins does not give a total DIS-event count.
+The repeated DIS bins are normalization counters. For `per_total_dis`, read
+one bin for the total and avoid summing across bins or slices.
 
 The first axis retains underflow and overflow. Flow multiplicities divide by
 finite slice widths but have no first-axis density factor. Particles outside
@@ -390,9 +402,14 @@ It excludes neutral pions as requested. The CLAS configuration additionally
 defines `zh_Q2_nu` with the exact z, Q2, and nu edges of Tables III–VIII in
 [arXiv:2109.09951v2](https://arxiv.org/abs/2109.09951v2). This supplies the
 slice histograms needed by the [CLAS Fig. 2/3 plotting script](https://github.com/jordissm/electra/blob/main/analysis/scripts/README.md).
-Its existing inclusive histograms, the other experiment configurations, and
-custom HERMES histograms use illustrative research binning, which should be
-replaced when comparing a particular published table.
+
+The HERMES 2012 e+d spectra use `per_total_dis` for `zh`, `pt_zh`, `Q2_zh`
+and `xb_zh`. The latter three use the plotting scripts' bin boundaries
+and divide by both axis widths. The separate `pt2_zh_xb` histogram retains
+its original per-xB-bin denominator and is outside the e+d plotting workflow.
+The inclusive 2012 z bins, inclusive CLAS bins, custom HERMES histograms and
+other starting configurations use illustrative research binning. Check their
+edges against the intended table before making a quantitative comparison.
 
 EMC energies are kept separate. Reproducing the published combinations needs
 the corresponding sample weights or luminosity information; arbitrary generated

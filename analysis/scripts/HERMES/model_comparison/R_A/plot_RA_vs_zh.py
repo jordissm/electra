@@ -17,8 +17,9 @@ from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from hermes2007 import load_ratio
+from hermes2007 import load_ratio, ratio_base
 from plot_inputs import optional_data, warn_skip
+from plot_watermark import add_preliminary_watermark
 
 
 class DataLegendHandle:
@@ -353,9 +354,10 @@ def load_sim_ra(scenario, nucleus: str, species: str, hist_path: str):
         print(f"[warn] Missing {nucleus} YODA file: {nucleus_path}")
         return None
 
-    if hist_path != f"/HERMES_2007/zh/multiplicity_{species}":
-        raise ValueError("R_A requires /HERMES_2007/zh histograms; regenerate the analyzer output")
-    return optional_data(load_ratio, nucleus_path, deuterium, "zh", species)
+    match = re.fullmatch(rf"/([A-Za-z0-9_-]+)/zh/multiplicity_{re.escape(species)}", hist_path)
+    if not match:
+        raise ValueError("R_A requires /<analysis>/zh/multiplicity_<species>")
+    return optional_data(load_ratio, nucleus_path, deuterium, "zh", species, match[1])
 
 
 def main():
@@ -448,9 +450,7 @@ def main():
     particles = list(
         config.get("particles", ["pip", "pi0", "pim", "kp", "km", "p", "pbar"])
     )
-    hist_base = args.hist_base or str(
-        config.get("histogram_base", "/HERMES_2007/zh/multiplicity")
-    )
+    hist_base = ratio_base(config, args.hist_base)
     hist_pattern = args.hist_pattern or str(
         config.get("histogram_pattern", "{base}_{species}")
     )
@@ -656,6 +656,7 @@ def main():
     fig.subplots_adjust(wspace=0.00, hspace=0.00)
     os.makedirs(args.output_dir, exist_ok=True)
     output_stem = os.path.splitext(args.output_filename)[0]
+    add_preliminary_watermark(fig)
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)

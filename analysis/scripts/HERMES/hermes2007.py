@@ -1,45 +1,32 @@
-"""Read the analyzer's Fig. 2 event counts and form bin-aligned multiplicity ratios."""
+"""Form bin-aligned ratios from YAML multiplicities or historical Fig. 2 event counts."""
 
-from functools import lru_cache
 import math
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from plot_inputs import MissingDataError
+from yoda_inputs import multiplicity, read_file
 
 
 SELECTION = "HERMES_2007_FIG2_V1"
 
 
-@lru_cache(maxsize=64)
-def read_histograms(filename, mtime_ns):
-    histograms = {}
-    current = None
-    table = False
-    with open(filename) as stream:
-        for line in stream:
-            if line.startswith("BEGIN YODA_HISTO1D_V2 "):
-                current = {"bins": [], "annotations": {}}
-                histograms[line.split()[2]] = current
-                table = False
-            elif line.startswith("END YODA_HISTO1D_V2"):
-                current = None
-            elif current is not None:
-                if line.startswith("# xlow"):
-                    table = True
-                elif table and line.strip() and not line.startswith("#"):
-                    current["bins"].append(tuple(map(float, line.split())))
-                elif not table and ":" in line:
-                    key, value = line.split(":", 1)
-                    current["annotations"][key] = value.strip()
-    return histograms
+def spectrum(filename, axis, species, analysis="HERMES_2007"):
+    histograms, source = read_file(filename)
+    base = f"/{analysis}/{axis}"
+    if source and not any(name.startswith(f"/{analysis}/") for name in histograms):
+        names = sorted({name.split("/")[1] for name in histograms})
+        raise MissingDataError(f"{filename}: expected {analysis} for ratios, found {names}")
+    if source or analysis != "HERMES_2007":
+        name = f"{base}/multiplicity_{species}"
+        bins, metadata = multiplicity(filename, name)
+        annotations = histograms[name]["annotations"]
+        if annotations["Axis"] != axis or annotations["Frame"] != "TRF":
+            raise ValueError(f"{filename}: expected HERMES {axis} in TRF")
+        return [(lo, hi, y, math.sqrt(v)) for lo, hi, y, v, *_ in bins], metadata
 
-
-def spectrum(filename, axis, species):
-    path = Path(filename).resolve()
-    histograms = read_histograms(str(path), path.stat().st_mtime_ns)
-    base = f"/HERMES_2007/{axis}"
+    # Only the historical Fig. 2 output uses this unweighted counts estimator.
     try:
         counts = histograms[f"{base}/counts_{species}"]
         dis = histograms[f"{base}/DIS"]
@@ -69,9 +56,9 @@ def spectrum(filename, axis, species):
     return result, metadata
 
 
-def load_ratio(nucleus_file, deuterium_file, axis, species):
-    nucleus, nmeta = spectrum(nucleus_file, axis, species)
-    deuterium, dmeta = spectrum(deuterium_file, axis, species)
+def load_ratio(nucleus_file, deuterium_file, axis, species, analysis="HERMES_2007"):
+    nucleus, nmeta = spectrum(nucleus_file, axis, species, analysis)
+    deuterium, dmeta = spectrum(deuterium_file, axis, species, analysis)
     if nmeta != dmeta:
         raise ValueError("Nucleus and deuterium HERMES selection/beam/acceptance metadata differ")
     if len(nucleus) != len(deuterium):
@@ -88,3 +75,12 @@ def load_ratio(nucleus_file, deuterium_file, axis, species):
         ratios.append(a / d)  # Preserve a physical zero numerator.
         errors.append(math.hypot(ae / d, a * de / d**2))
     return xs, ratios, errors
+
+
+def ratio_base(config, override=None):
+    analysis = config.get("analysis")
+    default = f"/{analysis or 'HERMES_2007'}/zh/multiplicity"
+    base = override or config.get("histogram_base", default)
+    if analysis and not override and base != default:
+        raise ValueError("HERMES histogram_base must match the configured analysis")
+    return base

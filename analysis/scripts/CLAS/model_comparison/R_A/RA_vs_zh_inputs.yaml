@@ -10,7 +10,7 @@
   ],
   "scenarios": [
     {
-      "label": "eHIJING",
+      "label": "eHIJING w. decays",
       "linestyle": ":",
       "color": "black",
       "deuterium": "../../../../output/data/CLAS/model_comparison/R_A/d/ehijing-decays.yoda",
@@ -23,7 +23,7 @@
     {
       "label": "eHIJING + SMASH (dec. only)",
       "linestyle": "-.",
-      "color": "black",
+      "color": "olive",
       "deuterium": "../../../../output/data/CLAS/model_comparison/R_A/d/ehijing-smash-decays-only.yoda",
       "nuclei": {
         "C": "../../../../output/data/CLAS/model_comparison/R_A/C/ehijing-smash-decays-only.yoda",
@@ -34,7 +34,7 @@
     {
       "label": "eHIJING + SMASH (dec. and coll.)",
       "linestyle": "-",
-      "color": "black",
+      "color": "green",
       "deuterium": "../../../../output/data/CLAS/model_comparison/R_A/d/ehijing-smash-decays-collisions.yoda",
       "nuclei": {
         "C": "../../../../output/data/CLAS/model_comparison/R_A/C/ehijing-smash-decays-collisions.yoda",
