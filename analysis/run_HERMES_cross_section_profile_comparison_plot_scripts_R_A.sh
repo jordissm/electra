@@ -27,13 +27,13 @@ run_plot() {
   fi
 }
 
-run_plot "plot_RA_vs_zh.py" "RA_vs_zh_inputs.yaml" "RA_vs_zh.pdf"
-run_plot "plot_HP2026_poster.py" "RA_vs_zh_inputs.yaml" "HP2026_poster.pdf"
+run_plot "plot_RA_vs_zh.py" "RA_vs_zh_inputs.yaml" "RA_vs_zh.pdf" "$@"
+run_plot "plot_HP2026_poster.py" "RA_vs_zh_inputs.yaml" "HP2026_poster.pdf" "$@"
 
 if ! "${PYTHON}" "${SCRIPT_DIR}/scripts/HERMES/plot_hermes_fig2.py" \
   --comparison cross-section-profile --config "${PLOT_SCRIPT_DIR}/RA_vs_zh_inputs.yaml" \
   --data-dir "${EXPERIMENTAL_DATA_DIR}/HERMES/R_A" \
-  --output-dir "${OUTPUT_DIR}" --output-filename RA_fig2.pdf; then
+  --output-dir "${OUTPUT_DIR}" --output-filename RA_fig2.pdf "$@"; then
   echo "[warn] plot_hermes_fig2.py failed." >&2
   FAILURES=$((FAILURES + 1))
 fi
