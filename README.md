@@ -128,26 +128,37 @@ Start with `analysis/configs/hermes_2007_analysis_input.yaml` or the CLAS,
 HERMES 2011/2012 and EMC configurations. See the
 [YAML analysis guide](docs/analysis/yaml-oscar.md) for the schema and SLURM usage.
 
-For HERMES cross-section profile comparisons, run
-`bash analysis/run_HERMES_cross_section_profile_comparison_plot_scripts_e_d.sh` or
-`bash analysis/run_HERMES_cross_section_profile_comparison_plot_scripts_R_A.sh`.
-These read `profile_XXXXXX.yoda` files under
-`analysis/output/data/HERMES/cross_section_profile_comparison/R_A/d/` and
-`analysis/output/data/HERMES/cross_section_profile_comparison/R_A/{d,He,Ne,Kr,Xe}/`,
-respectively. Figures are saved under
-`analysis/output/plots/HERMES/cross_section_profile_comparison/R_A/`.
-The R_A plots match each deuterium profile to the same filename
-for each nucleus. Empty deuterium/e+d files are skipped with a warning.
-Legends show profile IDs; no formation time is inferred from an ID.
-The e+d Python scripts accept `--profile-files FILE [FILE ...]`, with
-`--tau-files` retained as an alias for older callers. To select R_A profiles
-or customize their labels, replace `profile_directory` in
-`analysis/scripts/HERMES/cross_section_profile_comparison/R_A/RA_vs_zh_inputs.yaml` with an
-explicit `scenarios` list containing `label`, `deuterium`, and `nuclei`
-entries, as used by the model-comparison configuration.
+Run all plotting workflows with the default HERMES selections
+(`HERMES_2012` for e+d and `HERMES_2007` for nuclear ratios) using
 
-Run all experiment/comparison plotting workflows with
-`bash analysis/run_all_plot_scripts.sh`. Add `--dry-run` to inspect the commands
+```bash
+bash analysis/run_all_plot_scripts.sh
+```
+
+For the HERMES 2012 deuterium profile comparison alone, run
+
+```bash
+bash analysis/run_HERMES_plot_scripts.sh --comparison profile --observable e_d
+```
+
+This reads existing `profile_XXXXXX.yoda` files from
+`analysis/output/data/HERMES/cross_section_profile_comparison/R_A/d/` when the
+dedicated dataset is absent. It writes figures under
+`analysis/output/plots/HERMES/cross_section_profile_comparison/e_d/HERMES_2012/default/`.
+Use `--dataset NAME` for separate runs. Profile 000000 is late formation and
+000005 is early formation. Omit `--comparison profile --observable e_d` to
+include the other three HERMES workflows with their own inputs. Add
+`--dry-run` to preview the selected commands.
+
+Run `bash analysis/run_HERMES_cross_section_profile_comparison_plot_scripts_R_A.sh`
+for the nuclear ratios. The default HERMES 2007 comparison requires matching
+2007 deuterium and nuclear files in
+`analysis/output/data/HERMES/cross_section_profile_comparison/R_A/{d,He,Ne,Kr,Xe}/`.
+The [plotting guide](analysis/scripts/README.md) explains dataset paths,
+analysis selection and custom ratio configs.
+
+The runner uses Rich, included when
+you install the ELECTRA Python package. Add `--dry-run` to inspect the commands
 or `--clas-data-only` to omit CLAS simulation overlays. The runner continues
 after failures and reports them at the end. Configuration options are described
 in the [plotting script guide](analysis/scripts/README.md).
