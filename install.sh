@@ -40,6 +40,7 @@ OPTIONS:
       --output <dir>        Default host output directory (default: $OUTPUT_DEFAULT)
       --input <dir>         Default host input directory (optional)
       --utils <dir>         Utility install directory (default: <prefix>/utils)
+      --slurm-scripts <dir> SLURM script directory on clusters (default: $SLURM_SCRIPTS_DEFAULT)
       --skip-analysis-build Copy sources without building the host OSCAR analyzer
   (workdir is set at runtime via electra-shell --workdir; default /workspace)
   --pull-sif              Pull/build a local SIF file at install time (apptainer only)
@@ -56,6 +57,11 @@ The analysis build privately installs yaml-cpp on first use. For offline builds,
 set ELECTRA_YAML_CPP_ARCHIVE to the official 0.8.0 archive or
 ELECTRA_YAML_CPP_PREFIX to an existing installation.
 
+Missing input, utils (including analysis configs), and cluster SLURM directories
+come from the latest main commit at https://github.com/jordissm/electra.git.
+Set ELECTRA_INSTALL_REPO to a mirror URL or local Git repository if needed.
+Existing directories are skipped entirely, including builds and script patching.
+
 Typical usage:
   ./install.sh
   ./electra-shell -- electra --help
@@ -65,49 +71,6 @@ EOF
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
-}
-
-patch_slurm_scripts() {
-  local dir="$1"
-
-  [[ -d "$dir" ]] || return 0
-
-  # Patch eHIJING submit script defaults
-  if [[ -f "$dir/ehijing_submit.sh" ]]; then
-  sed -i \
-    -e "s|^PROJECT_ROOT=.*$|PROJECT_ROOT=\"\${PROJECT_ROOT:-$PREFIX}\"|" \
-    -e "s|^CONFIG_PATH=.*$|CONFIG_PATH=\"\${CONFIG_PATH:-$INPUT_DIR/ehijing/experiments/\${EXPERIMENT}/hard_process.setting}\"|" \
-    -e "s|^HADRONIZATION_CONFIG_PATH=.*$|HADRONIZATION_CONFIG_PATH=\"\${HADRONIZATION_CONFIG_PATH:-$INPUT_DIR/ehijing/experiments/\${EXPERIMENT}/hadronization.setting}\"|" \
-    -e "s|^DIS_CUTS_CONFIG_PATH=.*$|DIS_CUTS_CONFIG_PATH=\"\${DIS_CUTS_CONFIG_PATH:-$INPUT_DIR/ehijing/experiments/\${EXPERIMENT}/dis_cuts.setting}\"|" \
-    -e "s|^NUCLEUS_DATABASE_DEFAULT=.*$|NUCLEUS_DATABASE_DEFAULT=\"$INPUT_DIR/ehijing/woods_saxon.yaml\"|" \
-    "$dir/ehijing_submit.sh"
-  fi
-
-  # Patch SMASH submit script too, if needed later
-  if [[ -f "$dir/smash_submit.sh" ]]; then
-    sed -i \
-      -e "s|^PROJECT_ROOT=.*$|PROJECT_ROOT=\"\${PROJECT_ROOT:-$PREFIX}\"|" \
-      "$dir/smash_submit.sh"
-  fi
-
-  if [[ -f "$dir/analysis_submit.sh" ]]; then
-    python3 - "$dir/analysis_submit.sh" "$PREFIX" "$UTILS_DIR/analyze_oscar_output" "$OUTPUT_DIR" <<'PY'
-from pathlib import Path
-import shlex
-import sys
-
-path = Path(sys.argv[1])
-defaults = {"PROJECT_ROOT": sys.argv[2], "ANALYZER": sys.argv[3], "OUTPUT_HOST": sys.argv[4]}
-patched = set()
-lines = path.read_text().splitlines(keepends=True)
-for index, line in enumerate(lines):
-    for key, value in defaults.items():
-        if key not in patched and line.startswith(key + "="):
-            lines[index] = key + "=${" + key + ":-" + shlex.quote(value) + "}\n"
-            patched.add(key)
-path.write_text("".join(lines))
-PY
-  fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -135,15 +98,12 @@ fi
 
 mkdir -p "$PREFIX"
 mkdir -p "$OUTPUT_DIR"
-mkdir -p "$INPUT_DIR"
-mkdir -p "$UTILS_DIR"
 
 PROJECT_HOST="$(realpath_py "$PREFIX")"
 
 ON_CLUSTER="0"
 if command -v sbatch >/dev/null 2>&1 || command -v srun >/dev/null 2>&1 || [[ -n "${SLURM_CLUSTER_NAME:-}" || -n "${SLURM_JOB_ID:-}" ]]; then
   ON_CLUSTER="1"
-  mkdir -p "$SLURM_SCRIPTS_DIR"
 fi
 
 # If requested, materialize a SIF now (so jobs don't hit the registry repeatedly)
@@ -188,77 +148,103 @@ print(f"SIF SHA256: {digest.hexdigest()}")
 PY
 fi
 
-# Populate host input dir with packaged defaults only if empty
-if [[ -z "$(find "$INPUT_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
-  if [[ -n "$SIF_PATH" && -s "$SIF_PATH" ]] && command -v apptainer >/dev/null 2>&1; then
-    echo "Copying default input files from SIF into: $INPUT_DIR"
-    apptainer exec --bind "$INPUT_DIR:/workspace/input/" "$SIF_PATH" /bin/bash -c \
-      'if [[ -d /opt/electra/share/input-defaults ]]; then cp -a /opt/electra/share/input-defaults/. /workspace/input/; fi'
-  elif command -v docker >/dev/null 2>&1; then
-    echo "Copying default input files from Docker image into: $INPUT_DIR"
-    docker run --rm \
-      -v "$INPUT_DIR:/workspace/input/" \
-      "$IMG_DOCKER" \
-      /bin/bash -lc 'if [[ -d /opt/electra/share/input-defaults ]]; then cp -a /opt/electra/share/input-defaults/. /workspace/input/; fi'
-  else
-    echo "WARNING: could not copy default input files; no SIF or Docker source available."
-  fi
-else
-  echo "Input dir is not empty, not copying defaults: $INPUT_DIR"
-fi
+# Fetch one main revision for all missing directories, independent of image caches.
+python3 - "$PREFIX" "$INPUT_DIR" "$UTILS_DIR" "$OUTPUT_DIR" "$SLURM_SCRIPTS_DIR" "$ON_CLUSTER" "$BUILD_ANALYSIS" <<'PY'
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
 
-# Install missing utilities on every run, preserving existing host files.
-if [[ -n "$SIF_PATH" && -s "$SIF_PATH" ]] && command -v apptainer >/dev/null 2>&1; then
-  echo "Copying missing utility files from SIF into: $UTILS_DIR"
-  apptainer exec --bind "$UTILS_DIR:/workspace/utils/" "$SIF_PATH" /bin/bash -c \
-    'if [[ -d /opt/electra/share/utils ]]; then cp -an /opt/electra/share/utils/. /workspace/utils/; else echo "WARNING: packaged utilities are unavailable in this image." >&2; fi'
-elif [[ -n "$SIF_PATH" && -s "$SIF_PATH" ]] && command -v singularity >/dev/null 2>&1; then
-  echo "Copying missing utility files from SIF into: $UTILS_DIR"
-  singularity exec --bind "$UTILS_DIR:/workspace/utils/" "$SIF_PATH" /bin/bash -c \
-    'if [[ -d /opt/electra/share/utils ]]; then cp -an /opt/electra/share/utils/. /workspace/utils/; else echo "WARNING: packaged utilities are unavailable in this image." >&2; fi'
-elif command -v docker >/dev/null 2>&1; then
-  echo "Copying missing utility files from Docker image into: $UTILS_DIR"
-  docker run --rm \
-    -v "$UTILS_DIR:/workspace/utils/" \
-    "$IMG_DOCKER" \
-    /bin/bash -c 'if [[ -d /opt/electra/share/utils ]]; then cp -an /opt/electra/share/utils/. /workspace/utils/; else echo "WARNING: packaged utilities are unavailable in this image." >&2; fi'
-else
-  echo "WARNING: could not copy utility files; no SIF or Docker source available."
-fi
+prefix, inputs, utils, output, slurm = map(Path, sys.argv[1:6])
+on_cluster, build_analysis = sys.argv[6:]
+targets = {"input": inputs, "utils": utils}
+if on_cluster == "1":
+    targets["slurm-scripts"] = slurm
 
-if [[ "$BUILD_ANALYSIS" == "1" ]]; then
-  if [[ ! -f "$UTILS_DIR/build_analysis.sh" ]]; then
-    echo "ERROR: analysis build script not found: $UTILS_DIR/build_analysis.sh" >&2
-    echo "Use an image containing the updated utilities, or deploy the complete utils directory." >&2
-    echo "To defer compilation, rerun install.sh with --skip-analysis-build." >&2
-    exit 1
-  fi
-  echo "Building the host OSCAR analyzer in: $UTILS_DIR"
-  bash "$UTILS_DIR/build_analysis.sh"
-else
-  echo "Skipped analysis build. Build later with: bash $UTILS_DIR/build_analysis.sh"
-fi
+missing = {}
+for name, path in targets.items():
+    if path.is_dir():
+        print(f"Preserving existing directory: {path}")
+    elif path.exists() or path.is_symlink():
+        sys.exit(f"ERROR: expected a directory at {path}")
+    else:
+        missing[name] = path
+if not missing:
+    sys.exit(0)
 
-if [[ "$ON_CLUSTER" == "1" ]]; then
-  if [[ -z "$(find "$SLURM_SCRIPTS_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
-    if [[ -n "$SIF_PATH" && -s "$SIF_PATH" ]] && command -v apptainer >/dev/null 2>&1; then
-      echo "Copying SLURM scripts from SIF into: $SLURM_SCRIPTS_DIR"
-      apptainer exec --bind "$SLURM_SCRIPTS_DIR:/workspace/input/" "$SIF_PATH" \
-        /bin/bash -c 'if [[ -d /opt/electra/share/slurm-scripts ]]; then cp -a /opt/electra/share/slurm-scripts/. /workspace/input/; fi'
-    elif command -v docker >/dev/null 2>&1; then
-      echo "Copying SLURM scripts from Docker image into: $SLURM_SCRIPTS_DIR"
-      docker run --rm \
-        -v "$SLURM_SCRIPTS_DIR:/workspace/input/" \
-        "$IMG_DOCKER" \
-        /bin/bash -c 'if [[ -d /opt/electra/share/slurm-scripts ]]; then cp -a /opt/electra/share/slurm-scripts/. /workspace/input/; fi'
-    else
-      echo "WARNING: could not copy SLURM scripts; no SIF or Docker source available."
-    fi
-  else
-    echo "SLURM scripts dir is not empty, not copying defaults: $SLURM_SCRIPTS_DIR"
-  fi
-  patch_slurm_scripts "$SLURM_SCRIPTS_DIR"
-fi
+
+def patch_slurm_scripts(directory):
+    # Change only initial defaults, never assignments in generated batch jobs.
+    for name in ("ehijing", "smash", "analysis"):
+        script = directory / f"{name}_submit.sh"
+        if not script.is_file():
+            continue
+        defaults = {"PROJECT_ROOT": prefix}
+        if name == "analysis":
+            defaults["OUTPUT_HOST"] = output
+            defaults["ANALYZER"] = utils / "analyze_oscar_output"
+        replacements = {key: "${" + key + ":-" + shlex.quote(str(value)) + "}"
+                        for key, value in defaults.items()}
+        if name == "ehijing":
+            base = shlex.quote(str(inputs / "ehijing"))
+            replacements["NUCLEUS_DATABASE_DEFAULT"] = base + "/woods_saxon.yaml"
+            replacements["EXPERIMENT_CONFIG_DIR"] = base + '/experiments/"$EXPERIMENT"'
+        lines = script.read_text().splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            key = line.partition("=")[0]
+            if key in replacements:
+                lines[index] = key + "=" + replacements.pop(key) + "\n"
+        script.write_text("".join(lines))
+
+
+repo = os.environ.get("ELECTRA_INSTALL_REPO") or "https://github.com/jordissm/electra.git"
+filters = ["--filter=blob:none"]
+if Path(repo).is_dir():
+    repo = str(Path(repo).resolve())
+    filters = []
+
+with tempfile.TemporaryDirectory(prefix="electra-install-") as tmp:
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp, text=True).strip()
+
+    paths = list(missing)
+    if "utils" in missing:
+        paths.append("analysis/configs")
+    try:
+        git("init", "-q")
+        git("remote", "add", "origin", repo)
+        git("fetch", "--quiet", "--no-tags", "--depth=1", *filters, "origin", "refs/heads/main")
+        commit = git("rev-parse", "FETCH_HEAD")
+        git("checkout", "-q", commit, "--", *paths)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"ERROR: could not fetch {', '.join(paths)} from main. Check Git and ELECTRA_INSTALL_REPO. {exc}")
+
+    print(f"Installing from main commit {commit}", flush=True)
+    if "utils" in missing:
+        (Path(tmp) / "analysis/configs").rename(Path(tmp) / "utils/analysis-configs")
+    if "slurm-scripts" in missing:
+        patch_slurm_scripts(Path(tmp) / "slurm-scripts")
+
+    for name, target in missing.items():
+        # Stage beside the destination so an interrupted copy can be retried.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+            tree = shutil.copytree(Path(tmp) / name, Path(stage) / name, symlinks=True)
+            if target.exists() or target.is_symlink():
+                sys.exit(f"ERROR: destination appeared during installation: {target}")
+            tree.rename(target)
+        print(f"Installed {target}", flush=True)
+
+if "utils" in missing and build_analysis == "1":
+    script = utils / "build_analysis.sh"
+    if not script.is_file():
+        sys.exit(f"ERROR: analysis build script not found: {script}. Use --skip-analysis-build to defer.")
+    if subprocess.run(["bash", str(script)]).returncode:
+        sys.exit(f"ERROR: build failed. Retry with bash {shlex.quote(str(script))}")
+PY
 
 cat > "$PREFIX/electra-shell" <<EOF
 #!/usr/bin/env bash
@@ -402,8 +388,10 @@ echo "Launcher created at: $PREFIX/electra-shell"
 echo "Default output dir: $OUTPUT_DIR"
 echo "Default input dir:  $INPUT_DIR"
 echo "Utility directory:  $UTILS_DIR"
-if [[ "$BUILD_ANALYSIS" == "1" ]]; then
+if [[ -x "$UTILS_DIR/analyze_oscar_output" ]]; then
   echo "OSCAR analyzer:     $UTILS_DIR/analyze_oscar_output"
 fi
-echo "Rebuild analysis:   bash $UTILS_DIR/build_analysis.sh"
+if [[ -f "$UTILS_DIR/build_analysis.sh" ]]; then
+  echo "Build analysis:     bash $UTILS_DIR/build_analysis.sh"
+fi
 echo "Run: $PREFIX/electra-shell -- electra --help"

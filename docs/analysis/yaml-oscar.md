@@ -31,13 +31,14 @@ utils/analyze_oscar_output \
   --out /absolute/run/ehijing/analysis/hermes_2007.yoda
 ```
 
-Packaged installations also ship the example YAML files under
-`<utils-directory>/analysis-configs/`. Their CMake source directory is that
-utility directory rather than the checkout's `utils/` directory.
+The installer places the matching YAML files under
+`<utils-directory>/analysis-configs/`. The installed utility directory is also the
+CMake source directory.
 
-`install.sh` calls this build script automatically after copying the utilities,
-honoring `--prefix` and `--utils`. The executable is placed next to the script,
-with incremental CMake artifacts under `<utils-directory>/build/analysis`.
+`install.sh` calls this build script only when installing a new utility directory.
+It honors `--prefix` and `--utils` and skips existing directories. The build
+places the executable next to the script and keeps incremental CMake artifacts
+under `<utils-directory>/build/analysis`.
 Run `bash /absolute/path/to/utils/build_analysis.sh` after source/header changes;
 it works from any current directory and keeps the previous executable if a
 build fails. `--jobs N`, `--build-dir PATH`, and `--output PATH` customize the

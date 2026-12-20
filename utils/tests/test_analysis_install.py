@@ -1,4 +1,4 @@
-"""Installer/build orchestration checks with local container and CMake stand-ins."""
+"""Installer/build orchestration checks with a local Git repository and a CMake stand-in."""
 
 import json
 import os
@@ -20,11 +20,17 @@ class AnalysisInstallTest(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.prefix = self.root / "prefix space"
-        self.package = self.root / "packaged utils"
-        self.package.mkdir()
-        self.package_slurm = self.root / "packaged slurm"
-        self.package_slurm.mkdir()
-        shutil.copy2(ROOT / "slurm-scripts/analysis_submit.sh", self.package_slurm)
+        self.repo = self.root / "local repository"
+        self.package = self.repo / "utils"
+        self.package.mkdir(parents=True)
+        (self.repo / "analysis/configs").mkdir(parents=True)
+        (self.repo / "input").mkdir()
+        (self.repo / "slurm-scripts").mkdir()
+        for name in ("ehijing", "analysis", "smash"):
+            shutil.copy2(ROOT / f"slurm-scripts/{name}_submit.sh", self.repo / "slurm-scripts")
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        self.git("config", "uploadpack.allowFilter", "true")
         for filename in ("CMakeLists.txt", "build_analysis.sh"):
             shutil.copy2(ROOT / "utils" / filename, self.package / filename)
         for filename in ("analyze_oscar_output.cpp", "oscar_analysis.hpp"):
@@ -42,26 +48,10 @@ class AnalysisInstallTest(unittest.TestCase):
                     if key not in ("SLURM_CLUSTER_NAME", "SLURM_JOB_ID", "CMAKE_BUILD_PARALLEL_LEVEL",
                                    "ELECTRA_YAML_CPP_ARCHIVE", "ELECTRA_YAML_CPP_PREFIX")}
         self.env.update(PATH=f"{self.bin}:{os.environ['PATH']}", USER=os.environ.get("USER", "test"),
-                        FAKE_UTILS=str(self.package), FAKE_SLURM=str(self.package_slurm),
+                        ELECTRA_INSTALL_REPO=self.repo.as_uri(),
                         FAKE_CMAKE_LOG=str(self.log), ELECTRA_YAML_CPP_PREFIX=str(self.yaml_prefix))
-        self.tool("docker", '''#!/usr/bin/env python3
-import os
-from pathlib import Path
-import shutil
-import sys
-args = sys.argv[1:]
-if args[0] != "run":
-    raise SystemExit("Unexpected docker operation")
-host, target = args[args.index("-v") + 1].split(":", 1)
-source = Path(os.environ["FAKE_UTILS"] if target.rstrip("/") == "/workspace/utils" else os.environ["FAKE_SLURM"])
-for item in source.rglob("*"):
-    destination = Path(host) / item.relative_to(source)
-    if item.is_dir():
-        destination.mkdir(parents=True, exist_ok=True)
-    elif not destination.exists():
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item, destination)
-''')
+        self.commit_defaults("first")
+        self.tool("docker", "#!/bin/bash\nexit 1\n")
         self.tool("cmake", '''#!/usr/bin/env python3
 import json
 import os
@@ -107,21 +97,79 @@ if "--build" in args:
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
 
-    def test_default_install_builds_and_preserves_edited_source(self):
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+             "-c", "commit.gpgsign=false", *args], cwd=self.repo, text=True).strip()
+
+    def commit_defaults(self, version):
+        for name in ("input/settings", "utils/oscar_analysis.hpp", "analysis/configs/test.yaml",
+                     "slurm-scripts/cluster.env.example"):
+            (self.repo / name).write_text(version)
+        self.git("add", "-A")
+        self.git("commit", "-qm", version)
+        return self.git("rev-parse", "HEAD")
+
+    def test_fresh_install_uses_latest_main_for_all_missing_directories(self):
+        self.env["SLURM_CLUSTER_NAME"] = "test"
+        inputs = self.root / "fresh input"
         utils = self.prefix / "utils"
-        utils.mkdir(parents=True)
-        source = utils / "analyze_oscar_output.cpp"
-        source.write_text("user-edited source\n")
-        self.install()
-        self.assertEqual(source.read_text(), "user-edited source\n")
+        slurm = self.root / "slurm scripts"
+        commit = self.commit_defaults("second")
+        result = self.install("--input", inputs)
+        self.assertIn(commit, result.stdout)
+        for path in (inputs / "settings", utils / "oscar_analysis.hpp",
+                     utils / "analysis-configs/test.yaml", slurm / "cluster.env.example"):
+            self.assertEqual(path.read_text(), "second")
         self.assertTrue(os.access(utils / "analyze_oscar_output", os.X_OK))
         self.assertTrue(os.access(self.prefix / "electra-shell", os.X_OK))
+        for script in slurm.glob("*.sh"):
+            subprocess.run(["bash", "-n", str(script)], check=True)
+        self.assertIn(str(inputs / "ehijing"), (slurm / "ehijing_submit.sh").read_text())
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(calls[0][calls[0].index("-S") + 1], str(utils))
         self.assertEqual(calls[1][calls[1].index("--build") + 1], str(utils / "build/analysis"))
-        self.install()  # Re-running installation invokes an incremental build.
-        self.assertEqual(len(self.log.read_text().splitlines()), 4)
-        self.assertEqual(source.read_text(), "user-edited source\n")
+
+    def test_rerun_preserves_directories_and_fetches_only_missing_utils(self):
+        self.env["SLURM_CLUSTER_NAME"] = "test"
+        self.install()
+        utils = self.prefix / "utils"
+        slurm = self.root / "slurm scripts"
+        script = slurm / "analysis_submit.sh"
+        script.write_text("PROJECT_ROOT=local\n")
+        (utils / "oscar_analysis.hpp").write_text("local edits")
+        (utils / "analysis-configs/test.yaml").unlink()
+        self.commit_defaults("second")
+        self.env["ELECTRA_INSTALL_REPO"] = str(self.root / "unavailable")
+        self.install()
+        self.assertEqual((utils / "oscar_analysis.hpp").read_text(), "local edits")
+        self.assertFalse((utils / "analysis-configs/test.yaml").exists())
+        self.assertEqual(len(self.log.read_text().splitlines()), 2)
+        utils.rename(self.root / "previous utils")
+        self.env["ELECTRA_INSTALL_REPO"] = str(self.repo)
+        self.install()
+        self.assertEqual((utils / "oscar_analysis.hpp").read_text(), "second")
+        self.assertEqual((utils / "analysis-configs/test.yaml").read_text(), "second")
+        self.assertEqual((slurm / "cluster.env.example").read_text(), "first")
+        self.assertEqual(script.read_text(), "PROJECT_ROOT=local\n")
+        self.assertEqual(list(self.input.iterdir()), [self.input / "existing.txt"])
+
+    def test_empty_directories_are_preserved(self):
+        self.env["SLURM_CLUSTER_NAME"] = "test"
+        directories = [self.root / "new input", self.prefix / "utils", self.root / "slurm scripts"]
+        for directory in directories:
+            directory.mkdir(parents=True)
+        self.install("--input", directories[0])
+        for directory in directories:
+            self.assertEqual(list(directory.iterdir()), [])
+        self.assertFalse(self.log.exists())
+
+    def test_failed_fetch_leaves_missing_directories_available_for_retry(self):
+        self.env["ELECTRA_INSTALL_REPO"] = str(self.root / "unavailable")
+        inputs = self.root / "new input"
+        self.install("--input", inputs, success=False)
+        self.assertFalse((self.prefix / "utils").exists())
+        self.assertFalse(inputs.exists())
 
     def test_custom_utils_and_cluster_defaults(self):
         utils = self.root / "custom utilities"
@@ -178,25 +226,22 @@ if "--build" in args:
         self.assertEqual(calls[1][-2:], ["--parallel", "3"])
 
     def test_sif_install_also_builds_host_analyzer(self):
-        self.tool("apptainer", (self.bin / "docker").read_text()
-                  .replace('args[0] != "run"', 'args[0] != "exec"')
-                  .replace('args.index("-v")', 'args.index("--bind")'))
+        self.tool("apptainer", "#!/bin/bash\nexit 1\n")
         sif = self.root / "electra.sif"
         sif.write_text("local image stand-in\n")
         self.install("--sif", sif)
         self.assertTrue(os.access(self.prefix / "utils/analyze_oscar_output", os.X_OK))
         self.assertEqual(len(self.log.read_text().splitlines()), 2)
 
-    def test_failed_build_preserves_existing_executable(self):
-        self.install()
-        binary = self.prefix / "utils/analyze_oscar_output"
-        binary.write_text("previous working executable\n")
+    def test_failed_initial_build_reports_manual_retry(self):
         self.env["FAKE_CMAKE_FAIL"] = "1"
-        self.install(success=False)
-        self.assertEqual(binary.read_text(), "previous working executable\n")
+        result = self.install(success=False)
+        self.assertIn("Retry with bash", result.stderr)
+        self.assertFalse((self.prefix / "utils/analyze_oscar_output").exists())
 
     def test_missing_build_script_is_actionable(self):
         (self.package / "build_analysis.sh").unlink()
+        self.commit_defaults("missing script")
         result = self.install(success=False)
         self.assertIn("analysis build script not found", result.stderr)
         self.assertIn("--skip-analysis-build", result.stderr)

@@ -11,21 +11,26 @@ existing yaml-cpp installation is supplied.
 
 ## Local installation
 
-From the repository root, with Docker available:
+From the directory containing `install.sh`, with Docker available:
 
 ```bash
 bash install.sh
 ./electra-shell -- electra --help
 ```
 
-The installer creates `electra-shell`, prepares input/output directories,
-and copies packaged utilities. Existing utility sources are preserved; default
-input files are copied only when the input directory is empty. Use
-`bash install.sh --help` for paths and image overrides.
+The installer creates `electra-shell` and the output directory. It uses Git to
+fetch missing `input/`, `utils/`, and (on a cluster) `slurm-scripts/` directories
+from the latest `main` commit on GitHub. The installer prints the commit SHA.
+Each directory is checked independently. Existing directories, including empty
+ones, are skipped entirely. If all are present, no Git fetch is needed.
+Use `bash install.sh --help` for paths and image overrides.
 
-It then builds `<prefix>/utils/analyze_oscar_output`, or
+When installing a new utility directory, the installer builds
+`<prefix>/utils/analyze_oscar_output`, or
 `<custom-utils-directory>/analyze_oscar_output` when `--utils` is supplied.
-To rebuild after changing the installed C++ sources or headers, run:
+In a source checkout, `utils/` already exists. Run `bash utils/build_analysis.sh`
+to compile the analyzer and use the YAML files in `analysis/configs/`.
+To rebuild after changing the installed C++ sources or headers, run
 
 ```bash
 bash /absolute/path/to/install/utils/build_analysis.sh --jobs 2
@@ -42,7 +47,9 @@ before installing or rebuilding. If build tools are not yet available, use
 `bash install.sh --skip-analysis-build`, then run the build script later.
 The installer prints the executable and rebuild-script locations.
 
-On a cluster without internet access, provide either the official source
+For an offline cluster, set `ELECTRA_INSTALL_REPO` to the path of a local
+Git clone with a `main` branch. The installer also accepts a mirror URL.
+For the analyzer dependency, provide either the official source
 archive or an existing library installation when running the installer:
 
 ```bash
@@ -80,6 +87,26 @@ Edit `cluster.env` for the account, partition, resource limits and paths.
 The default SIF location is `/scratch/$USER/containers/electra.sif`; use
 `--sif-dir`, `--sif-name` or `--sif` to select another location.
 Continue with the [SLURM workflow](running/slurm.md).
+
+## Refreshing one directory
+
+To update only the utilities, move the existing directory to an unused backup
+name and rerun the updated installer from your installation directory. For
+example, for a default cluster installation with no existing `utils.backup`:
+
+```bash
+mv utils utils.backup && bash install.sh --pull-sif
+```
+
+Use the same installer options as before so the regenerated `electra-shell`
+keeps the same paths. An existing SIF is reused. The new `utils/` includes
+`analysis-configs/` from the same commit as the analyzer. SLURM commands
+using the default paths can stay the same. Wait for jobs using the old paths
+to finish before moving a directory.
+
+To rebuild existing sources, run `bash utils/build_analysis.sh` directly.
+Reinstalling skips the entire existing directory, even if a previous build
+failed or individual files are missing.
 
 ## Python orchestration without a container
 

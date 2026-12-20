@@ -88,10 +88,15 @@ curl -fsSL https://raw.githubusercontent.com/jordissm/electra/main/install.sh -o
 
 ## Usage
 
-The installer copies packaged utilities into `<prefix>/utils` on both local and
-cluster installs. Use `--utils <dir>` to choose another directory. Re-running
-the installer adds missing files and preserves existing utility sources.
-It also builds the host OSCAR analyzer at `<utils-directory>/analyze_oscar_output`
+The installer uses Git to fetch missing `input/`, `utils/`, and (on a cluster)
+`slurm-scripts/` directories from the latest commit on `main`. Existing
+directories, including empty ones, stay untouched. To refresh the utilities,
+[move the old directory aside](docs/getting-started.md#refreshing-one-directory)
+and rerun the installer. The container image can stay in place.
+
+A fresh `utils/` installation includes matching YAML files in
+`utils/analysis-configs/`. Use `--utils <dir>` to choose another directory.
+The installer builds the host OSCAR analyzer at `<utils-directory>/analyze_oscar_output`
 using CMake and a C++17 compiler. The build script downloads, verifies, and
 privately installs yaml-cpp once, then reuses the cached dependency. After editing its sources,
 rerun `bash <utils-directory>/build_analysis.sh`; the script locates its sources
