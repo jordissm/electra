@@ -57,8 +57,14 @@ def spectrum(filename, axis, species, analysis="HERMES_2007"):
 
 
 def load_ratio(nucleus_file, deuterium_file, axis, species, analysis="HERMES_2007"):
-    nucleus, nmeta = spectrum(nucleus_file, axis, species, analysis)
-    deuterium, dmeta = spectrum(deuterium_file, axis, species, analysis)
+    return ratio_from_spectra(spectrum(nucleus_file, axis, species, analysis),
+                              spectrum(deuterium_file, axis, species, analysis))
+
+
+def ratio_from_spectra(nuclear_spectrum, deuterium_spectrum):
+    """Divide matched HERMES spectra, propagating event-level standard errors."""
+    nucleus, nmeta = nuclear_spectrum
+    deuterium, dmeta = deuterium_spectrum
     if nmeta != dmeta:
         raise ValueError("Nucleus and deuterium HERMES selection/beam/acceptance metadata differ")
     if len(nucleus) != len(deuterium):

@@ -14,28 +14,28 @@ event_cuts:
   y: {min: 0.1, max: 0.85}
   xB: {min: 0.023, max: 0.6}
 hadron_cuts:
-  p: {min: 2.0, max: 15.0}
+  p: {max: 15.0}
   pT2: {max: 1.44}
 histograms:
   - name: zh
     normalization: per_total_dis
     axes:
-      - {variable: zh, min: 0, max: 1, bins: 10, density: true}
-  # Match the e+d plotters' bin edges. All slices use the same accepted DIS sample.
+      - {variable: zh, edges: [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.1], density: true}
   - name: pt_zh
     normalization: per_total_dis
     axes:
       - {variable: pT, edges: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.2], density: true}
       - &zh_slices {variable: zh, edges: [0.2, 0.3, 0.4, 0.6, 0.8], density: true}
+  # Conditional multiplicities per DIS event in each Q2 or xB bin, per unit z.
   - name: Q2_zh
-    normalization: per_total_dis
+    normalization: per_dis
     axes:
-      - {variable: Q2, edges: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3.2, 5.5, 10], density: true}
+      - {variable: Q2, edges: [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 5, 15], density: false}
       - *zh_slices
   - name: xb_zh
-    normalization: per_total_dis
+    normalization: per_dis
     axes:
-      - {variable: xB, edges: [0.023, 0.04, 0.055, 0.075, 0.1, 0.14, 0.2, 0.3, 0.4, 0.6], density: true}
+      - {variable: xB, edges: [0.023, 0.04, 0.055, 0.075, 0.1, 0.14, 0.2, 0.3, 0.4, 0.6], density: false}
       - *zh_slices
   - name: pt2_zh_xb
     axes:

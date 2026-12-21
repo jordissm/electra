@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 import sys
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, List, Tuple
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import AutoMinorLocator, MultipleLocator
@@ -19,7 +19,7 @@ ANALYSIS_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
 sys.path.insert(0, str(Path(ANALYSIS_DIR) / "scripts"))
 from plot_inputs import MissingDataError, available_file, optional_data, warn_skip
 from plot_watermark import add_preliminary_watermark
-from HERMES.spectra import configure, spectrum, FORMATION
+from HERMES.spectra import configure, ratio_points_with_errors, spectrum, FORMATION
 
 # Show only the early/late formation limits; color identifies the z_h bin.
 PROFILE_STYLES = FORMATION
@@ -274,54 +274,6 @@ def positive_points(xs, ys, yerrs, scale: float = 1.0):
             ys_p.append(y * scale)
             yerrs_p.append(ye * scale)
     return xs_p, ys_p, yerrs_p
-
-
-def interpolate_y_and_error(
-    xs: List[float], ys: List[float], yerrs: List[float], x: float
-) -> Tuple[Optional[float], Optional[float]]:
-    if len(xs) < 2 or x < xs[0] or x > xs[-1]:
-        return None, None
-
-    for i in range(len(xs) - 1):
-        x0, x1 = xs[i], xs[i + 1]
-        if x0 <= x <= x1:
-            if x1 == x0:
-                return ys[i], yerrs[i]
-            t = (x - x0) / (x1 - x0)
-            y = (1.0 - t) * ys[i] + t * ys[i + 1]
-            yerr = math.sqrt(((1.0 - t) * yerrs[i]) ** 2 + (t * yerrs[i + 1]) ** 2)
-            return y, yerr
-
-    return None, None
-
-
-def ratio_points_with_errors(
-    sim_xs: List[float],
-    sim_ys: List[float],
-    sim_yerrs: List[float],
-    data_xs: List[float],
-    data_ys: List[float],
-    data_stats: List[float],
-    data_systematics: List[float],
-) -> Tuple[List[float], List[float], List[float]]:
-    ratio_xs, ratios, ratio_errs = [], [], []
-    for x, data_y, data_stat, data_sys in zip(
-        data_xs, data_ys, data_stats, data_systematics
-    ):
-        sim_y, sim_yerr = interpolate_y_and_error(sim_xs, sim_ys, sim_yerrs, x)
-        if sim_y is None or sim_y <= 0 or data_y <= 0:
-            continue
-
-        data_err = math.sqrt(data_stat**2 + data_sys**2)
-        ratio = sim_y / data_y
-        ratio_err = ratio * math.sqrt(
-            (sim_yerr / sim_y) ** 2 + (data_err / data_y) ** 2
-        )
-        ratio_xs.append(x)
-        ratios.append(ratio)
-        ratio_errs.append(ratio_err)
-
-    return ratio_xs, ratios, ratio_errs
 
 
 def bin_spans_from_edges(
@@ -649,9 +601,8 @@ def main():
                         zorder=3,
                     )
                     if exp_points is not None:
-                        ex_p, ey_p, estat_p, esys_p, _ex_spans_p = exp_points
                         ratio_xs, ratios, ratio_errs = ratio_points_with_errors(
-                            xs_p, ys_p, yerrs_p, ex_p, ey_p, estat_p, esys_p
+                            xs_p, ys_p, yerrs_p, exp_points, args.analysis
                         )
                         if ratio_xs:
                             ratio_ax.errorbar(

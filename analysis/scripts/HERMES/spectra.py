@@ -43,11 +43,18 @@ def configure(parser, observable, legacy_base, comparison):
     else:
         if args.raw:
             parser.error("--raw cannot be used for per-DIS YAML multiplicities")
-        if not args.title:
+        if args.analysis == "HERMES_2012":
+            args.title = ""
+        elif not args.title:
             args.title = args.analysis.replace("_", " ")
             if not args.no_exp:
                 args.title += "   (simulation interpolated for ratios)"
-        args.ylabel = args.ylabel.replace(r"N_{\mathrm{ev}}", r"N_{\mathrm{DIS}}")
+        if (args.analysis == "HERMES_2012" and args.axis in ("Q2", "xB")
+                and args.ylabel == parser.get_default("ylabel")):
+            variable = "Q^2" if args.axis == "Q2" else "x_B"
+            args.ylabel = rf"$\frac{{1}}{{N_{{\mathrm{{DIS}}}}({variable})}}\frac{{dN_h}}{{dz_h}}$"
+        else:
+            args.ylabel = args.ylabel.replace(r"N_{\mathrm{ev}}", r"N_{\mathrm{DIS}}")
     if args.output_dir is None:
         subdir = Path("e_d") / args.analysis / "default"
         args.output_dir = Path(__file__).resolve().parents[2] / "output/plots/HERMES" / comparison / subdir
@@ -70,11 +77,13 @@ def spectrum(path, args, species, hist_path, zh=None):
             _, lo, hi = meta["Slice1"].split()
             if not (math.isclose(float(lo), zh[0]) and math.isclose(float(hi), zh[1])):
                 continue
-        if set(meta.get("DensityAxes", "").split()) != {args.axis, "zh"}:
+        density = set(meta.get("DensityAxes", "").split())
+        if args.analysis == "HERMES_2012" and args.axis in ("Q2", "xB"):
+            if meta.get("DISDenominator") == "total_accepted" or density != {"zh"}:
+                raise ValueError(f"{path}: {name} requires per_dis within each {args.axis} bin "
+                                 "and density only in zh. Rerun with the updated HERMES 2012 YAML.")
+        elif density != {args.axis, "zh"}:
             raise ValueError(f"{path}: incompatible density axes at {name}")
-        if (args.analysis == "HERMES_2012" and args.axis in ("Q2", "xB")
-                and meta.get("DISDenominator") != "total_accepted"):
-            raise ValueError(f"{path}: {name} requires normalization: per_total_dis")
         if (meta.get("TargetZ"), meta.get("TargetA")) != ("1", "2"):
             raise ValueError(f"{path}: expected deuterium at {name}")
         if meta.get("Frame") != "TRF" or not math.isclose(float(meta["BeamEnergyGeV"]), 27.6):
@@ -85,4 +94,50 @@ def spectrum(path, args, species, hist_path, zh=None):
     if len(matches) > 1:
         raise ValueError(f"{path}: ambiguous spectra {matches}, specify --hist-base")
     bins, _ = multiplicity(path, matches[0])
+    if args.analysis == "HERMES_2012" and not getattr(args, "no_exp", False):
+        edges = getattr(args, f"{args.axis.lower()}_bin_edges", None)
+        if edges is not None and (len(bins) != len(edges) - 1 or any(
+                not (math.isclose(row[0], lo) and math.isclose(row[1], hi))
+                for row, lo, hi in zip(bins, edges, edges[1:]))):
+            raise ValueError(f"{path}: {args.axis} bin edges differ from HEPData. "
+                             "Rerun with the updated HERMES 2012 YAML.")
     return xy(bins)
+
+
+def interpolate_y_and_error(xs, ys, yerrs, x):
+    if len(xs) < 2 or x < xs[0] or x > xs[-1]:
+        return None, None
+
+    for i in range(len(xs) - 1):
+        x0, x1 = xs[i], xs[i + 1]
+        if x0 <= x <= x1:
+            if x1 == x0:
+                return ys[i], yerrs[i]
+            t = (x - x0) / (x1 - x0)
+            y = (1.0 - t) * ys[i] + t * ys[i + 1]
+            yerr = math.sqrt(((1.0 - t) * yerrs[i]) ** 2 + (t * yerrs[i + 1]) ** 2)
+            return y, yerr
+
+    return None, None
+
+
+def ratio_points_with_errors(sim_xs, sim_ys, sim_yerrs, data, analysis):
+    """Compare 2012 bin integrals at the reported mean kinematics."""
+    ratio_xs, ratios, errors = [], [], []
+    for x, value, stat, syst, (lo, hi) in zip(*data):
+        if analysis == "HERMES_2012":
+            # Positive-point filtering can remove empty bins. Never bridge those gaps.
+            point = next(((y, err) for center, y, err in zip(sim_xs, sim_ys, sim_yerrs)
+                          if lo <= center < hi), None)
+            if point is None:
+                continue
+            sim, error = point
+        else:
+            sim, error = interpolate_y_and_error(sim_xs, sim_ys, sim_yerrs, x)
+        if sim is None or sim <= 0 or value <= 0:
+            continue
+        ratio = sim / value
+        ratio_xs.append(x)
+        ratios.append(ratio)
+        errors.append(ratio * math.hypot(error / sim, math.hypot(stat, syst) / value))
+    return ratio_xs, ratios, errors

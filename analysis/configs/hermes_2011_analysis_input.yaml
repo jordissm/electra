@@ -20,6 +20,13 @@ hadron_cuts:
   p: {min: 2.0, max: 15.0}
   xF: {min: 0.0}
 histograms:
+  # HERMES 2011 Fig. 1. The last slice covers all accepted z_h >= 0.7
+  # (p <= 15 GeV and nu >= 4 GeV for the six species above).
+  - name: nu_zh
+    normalization: per_dis
+    axes:
+      - {variable: nu, edges: [4, 6, 8, 10, 12, 14, 16, 18, 20, 23.5]}
+      - {variable: zh, edges: [0.2, 0.4, 0.7, 4.0]}
   - name: zh
     axes:
       - {variable: zh, edges: [0.2, 0.3, 0.4, 0.6, 0.8, 1.0], density: true}

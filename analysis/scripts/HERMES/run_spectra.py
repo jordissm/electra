@@ -62,6 +62,15 @@ def main():
     analysis = select_analysis(files, args.analysis)
     if not samples and (args.dataset != "default" or args.input_dir):
         return 0
+    # Older 2012 files also imposed a 2 GeV momentum threshold on every spectrum.
+    # Avoid refreshing only the pT figure from that incompatible generation.
+    if analysis == "HERMES_2012" and any(
+            meta.get("DISDenominator") == "total_accepted"
+            for path in samples for axis in ("Q2", "xB")
+            for _, meta in matching_histograms(path, analysis, axis)):
+        warn_skip(f"{directory} uses the old total-DIS normalization for Q2 or xB. "
+                  "Reanalyze the OSCAR files with the updated hermes_2012_analysis_input.yaml")
+        return 0
     output = args.output_dir or plots / "e_d" / analysis / args.dataset
     print(f"HERMES e+d / {analysis} / {args.dataset} from {directory}", flush=True)
     failures = 0

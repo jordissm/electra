@@ -96,7 +96,7 @@ def parse_args() -> argparse.Namespace:
                     if selected.comparison and selected.observable == "R_A":
                         destinations.append("--output-dir")
                 group.add_argument(*configs, type=path_argument, metavar="FILE",
-                                   help=f"HERMES {kind} R_A config (default: HERMES_2007)")
+                                   help=f"HERMES {kind} R_A config for the selected analysis (2007 or 2011)")
                 group.add_argument(*destinations, type=path_argument, metavar="DIR",
                                    help=f"HERMES {kind} R_A destination")
             if selected.observable != "R_A":
@@ -211,6 +211,8 @@ def workflows(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
                 command.extend(["--data-file", args.emc_data_file])
             command.extend(args.plot_args)
             title = "published R_A data" if data_only else "R_A"
+            if experiment == "HERMES":
+                title = "R_A (2007 and 2011)"
             plan.append((f"{label} / {title}", command))
     if not (args.experiment or args.comparison or args.observable):
         plan.append(("Experiment comparison / hadronization times", [
