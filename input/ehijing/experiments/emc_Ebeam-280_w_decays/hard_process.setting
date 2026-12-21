@@ -10,7 +10,7 @@ Beams:idA = 2212
 Beams:idB = 13
 Beams:frameType = 2
 Beams:eA = 0.938 # proton beam energy (+,0,0,+) [GeV], E=max(M, eA)
-Beams:eB = 200.0 #27.6 #5.014 # electron beam energy (+,0,0,-) [GeV]
+Beams:eB = 280.0 #27.6 #5.014 # electron beam energy (+,0,0,-) [GeV]
 
 # Phasespace cut:
 # Minimum hard scale squared [GeV^2]

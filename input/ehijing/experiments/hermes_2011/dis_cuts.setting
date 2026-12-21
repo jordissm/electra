@@ -5,7 +5,5 @@
 Q2Min = 1.0
 W2Min = 4.0
 yMax = 0.85
-xBMin = 0.023
-xBMax = 0.8
-nuMin = 6.0
+nuMin = 4.0
 nuMax = 23.5

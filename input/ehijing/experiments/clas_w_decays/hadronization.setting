@@ -10,7 +10,7 @@ StringFragmentation:stopMass = 0.0
 HadronLevel:mStringMin = 0.5
 
 # Decays are handled downstream by SMASH.
-HadronLevel:Decay = off
+HadronLevel:Decay = on
 111:mayDecay = off
 211:mayDecay = off
 221:mayDecay = off
