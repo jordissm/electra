@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "analysis/scripts"))
 from HERMES.hermes2007 import load_ratio
-from HERMES.spectra import FORMATION, matching_histograms, spectrum
+from HERMES.spectra import FORMATION, matching_histograms, ratio_points_with_errors, spectrum
 from CLAS import clas2021
 from EMC import emc1991
 from plot_inputs import MissingDataError
@@ -76,21 +76,32 @@ class AnalysisPlotsTest(unittest.TestCase):
         path = self.sample("pt2", Axis="pT2", Dimensions=3, Slice1="zh 0.2 0.4", Slice2="xB 0.1 0.2")
         self.assertFalse(list(matching_histograms(path, "HERMES_2012", "pT")))
 
-    def test_hermes_2012_event_axes_require_total_dis(self):
+    def test_hermes_2012_event_axes_require_bin_dis_and_z_density_only(self):
         for axis in ("Q2", "xB"):
             self.args.axis = axis
-            for total in (False, True):
+            for total, density in [(False, "zh"), (True, "zh"), (False, f"{axis} zh"), (True, f"{axis} zh")]:
                 meta = {"DISDenominator": "total_accepted"} if total else {}
-                path = self.sample(f"{axis}-{total}", Axis=axis, Dimensions=2, Slice1="zh 0.2 0.3",
-                                   DensityAxes=f"{axis} zh", Selection=f"YAML_V1_{axis}_zh", **meta)
+                path = self.sample(f"{axis}-{total}-{density}", Axis=axis, Dimensions=2, Slice1="zh 0.2 0.3",
+                                   DensityAxes=density, Selection=f"YAML_V1_{axis}_zh", **meta)
                 path.write_text(path.read_text().replace("/zh/", f"/{axis}_zh/zh_bin0/"))
-                with self.subTest(axis=axis, total=total):
-                    if total:
+                with self.subTest(axis=axis, total=total, density=density):
+                    if not total and density == "zh":
                         _, values, errors = spectrum(path, self.args, "pip", None, (.2, .3))
                         self.assertEqual((values, errors), ([2, 1], [.2, .1]))
                     else:
-                        with self.assertRaisesRegex(ValueError, "per_total_dis"):
+                        with self.assertRaisesRegex(ValueError, "per_dis"):
                             spectrum(path, self.args, "pip", None, (.2, .3))
+
+    def test_hermes_2012_uses_matching_bins_including_low_z(self):
+        self.args.zh_bin_edges = [.1, .15, .2]
+        with self.assertRaisesRegex(ValueError, "bin edges"):
+            spectrum(self.sample("old"), self.args, "pip", None)
+        data = ([.131, .179, .228], [2, 1, 1], [0]*3, [0]*3, [(.1, .15), (.15, .2), (.2, .25)])
+        # No positive simulated point in the middle bin. Do not interpolate over it.
+        xs, ratios, errors = ratio_points_with_errors([.125, .225], [4, 1], [.2, .1], data, self.args.analysis)
+        self.assertEqual(xs, [.131, .228])
+        self.assertEqual(ratios, [2, 1])
+        self.assertEqual(errors, [.1, .1])
 
     def test_named_experiment_inputs(self):
         p = self.sample("clas", "CLAS_trial")

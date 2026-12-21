@@ -135,6 +135,13 @@ class ModelComparisonPlotsTest(unittest.TestCase):
             config = self.analysis / "scripts/HERMES" / comparison / "R_A/RA_vs_zh_inputs.yaml"
             self.assertEqual(json.loads(config.read_text())["analysis"], "HERMES_2007")
 
+    def test_hermes_ratio_wrappers_write_empty_2011_grids(self):
+        self.execute("run_HERMES_plot_scripts.sh", "--observable", "R_A", "--no-exp")
+        for comparison in ("model_comparison", "cross_section_profile_comparison"):
+            output = self.analysis / "output/plots/HERMES" / comparison / "R_A"
+            for extension in ("pdf", "png"):
+                self.assertGreater((output / f"RA_vs_nu_binned_zh.{extension}").stat().st_size, 0)
+
     def test_independent_hermes_workflows(self):
         result = self.execute("run_all_plot_scripts.sh", "--dry-run", "--hermes-ed-analysis",
                               "HERMES_2011", "--hermes-ed-dataset", "trial", "--hermes-config", "ra.json")

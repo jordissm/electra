@@ -268,32 +268,54 @@ class YamlOscarAnalysisTest(unittest.TestCase):
                 self.assertAlmostEqual(multiplicity[2], 5)
                 self.assertAlmostEqual(multiplicity[3], 25)
 
-    def test_hermes_2012_spectra_use_all_accepted_dis_events(self):
+    def test_hermes_2012_spectra_use_matching_dis_samples(self):
         def event(nu, q2, particles):
             return nu, particles, {"xB": q2 / (2 * nu), "Q2": q2,
                                    "q4": [0, 0, math.sqrt(nu**2 + q2), nu]}
 
         pion = {"z": 0.25, "px": 0.15}
-        self.fixture([event(10, 2.1, [pion, pion]), event(10, 3.6, [{"z": 0.35, "px": 0.25}]),
-                      event(15, 11, []),  # Accepted, outside the plotted Q2 range.
-                      event(10, 0.9, [pion])])  # Rejected by the Q2 cut.
+        self.fixture([event(10, 2.1, [pion, pion, .12, .17]),  # Two sub-2 GeV pions.
+                      event(10, 2.1, []),  # Counts as DIS even without hadrons.
+                      event(12, 3.1, [.35]),  # Same xB bin, different Q2 bin.
+                      event(20, 11, [.79]),  # Above the retained 15 GeV momentum limit.
+                      event(10, .9, [pion])])  # Fails the Q2 cut.
         hist = self.run_analysis(config_path=ROOT / "analysis/configs/hermes_2012_analysis_input.yaml")
-        for name, index, width in (("pt_zh", 1, .1), ("Q2_zh", 4, .25), ("xb_zh", 4, .04)):
-            with self.subTest(histogram=name):
-                for iz in range(4):
+        z = hist["/HERMES_2012/zh/multiplicity_pip"]
+        self.assertEqual(z["annotations"]["DISDenominator"], "total_accepted")
+        edges = [.1, .15, .2, .25, .3, .4, .5, .6, .7, .8, 1.1]
+        self.assertEqual([b[:2] for b in z["bins"]], list(zip(edges, edges[1:])))
+        for row in z["bins"][:2]:
+            self.assertAlmostEqual(row[2], 1 / (4 * .05))
+        self.assertEqual(z["bins"][8][2], 0)
+
+        for name, index, width, population in (
+            ("pt_zh", 1, .1 * .1, [4] * 9),
+            ("Q2_zh", 4, .1, [0, 0, 0, 0, 2, 0, 0, 1, 1]),
+            ("xb_zh", 4, .1, [0, 0, 0, 0, 3, 0, 1, 0, 0]),
+        ):
+            for iz in range(4):
+                with self.subTest(histogram=name, slice=iz):
                     base = f"/HERMES_2012/{name}/zh_bin{iz}"
                     dis = hist[base + "/DIS"]["bins"]
-                    self.assertEqual([b[2] for b in dis], [3] * 9)
+                    self.assertEqual([b[2] for b in dis], population)
+                    if name == "Q2_zh":
+                        self.assertEqual([b[:2] for b in dis[-3:]], [(2.5, 3), (3, 5), (5, 15)])
                     normalized = hist[base + "/multiplicity_pip"]
-                    self.assertEqual(normalized["annotations"]["DISDenominator"], "total_accepted")
+                    meta = normalized["annotations"]
+                    if name == "pt_zh":
+                        self.assertEqual(meta["DISDenominator"], "total_accepted")
+                        self.assertEqual(meta["DensityAxes"], "pT zh")
+                    else:
+                        self.assertNotIn("DISDenominator", meta)
+                        self.assertEqual(meta["DensityAxes"], "zh")
                     if iz == 0:
-                        # Event counts [2, 0, 0] before dividing by both bin widths.
+                        # One event with two pions and N-1 zero counts gives SEM = mean.
                         row = normalized["bins"][index]
-                        self.assertAlmostEqual(row[2], (2 / 3) / (width * .1))
-                        self.assertAlmostEqual(row[3], (4 / 9) / (width * .1)**2)
-                        self.assertEqual(sum(b[2] for b in hist[base + "/counts_pip"]["bins"]), 2)
+                        expected = 2 / (population[index] * width)
+                        self.assertAlmostEqual(row[2], expected)
+                        self.assertAlmostEqual(row[3], expected**2)
                     if iz == 3:
-                        self.assertTrue(all(b[2:4] == (0, 0) for b in normalized["bins"]))
+                        self.assertEqual(sum(b[2] for b in hist[base + "/counts_pip"]["bins"]), 0)
 
     def test_total_dis_with_weighted_events_and_event_slice(self):
         self.fixture([(8, [.25], {"weight": 2}), (12, [.25], {"weight": 1}), (6, [.25])])

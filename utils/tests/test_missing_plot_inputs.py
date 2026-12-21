@@ -147,7 +147,7 @@ class MissingPlotInputsTest(unittest.TestCase):
             ("CLAS/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py", ["--no-exp"]),
             ("CLAS/cross_section_profile_comparison/R_A/plot_RA_vs_zh_binned_Q2_nu.py", ["--no-exp"]),
             ("HERMES/model_comparison/R_A/plot_RA_vs_zh.py", ["--no-exp"]),
-            ("HERMES/cross_section_profile_comparison/R_A/plot_HP2026_poster.py", []),
+            ("HERMES/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py", ["--no-exp"]),
             ("HERMES/plot_hermes_fig2.py", ["--no-exp"]),
         ):
             with self.subTest(script=script):
