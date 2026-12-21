@@ -134,7 +134,7 @@ HERMES 2011/2012 and EMC configurations. See the
 [YAML analysis guide](docs/analysis/yaml-oscar.md) for the schema and SLURM usage.
 
 Run all plotting workflows with the default HERMES selections
-(`HERMES_2012` for e+d and `HERMES_2007` for nuclear ratios) using
+(`HERMES_2012` for e+d and both 2007 and 2011 for nuclear ratios) using
 
 ```bash
 bash analysis/run_all_plot_scripts.sh
@@ -159,6 +159,8 @@ Run `bash analysis/run_HERMES_cross_section_profile_comparison_plot_scripts_R_A.
 for the nuclear ratios. The default HERMES 2007 comparison requires matching
 2007 deuterium and nuclear files in
 `analysis/output/data/HERMES/cross_section_profile_comparison/R_A/{d,He,Ne,Kr,Xe}/`.
+Both ratio workflows also write the HERMES 2011 figure versus ν in three
+z_h intervals. Its panels remain empty until 2011 inputs are available.
 The [plotting guide](analysis/scripts/README.md) explains dataset paths,
 analysis selection and custom ratio configs.
 

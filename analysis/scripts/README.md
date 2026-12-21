@@ -6,8 +6,9 @@ Choose the experiment first, then the comparison and observable:
 HERMES/
   hermes2007.py                       YAML and historical Fig. 2 ratio reader
   plot_hermes_fig2.py                 z_h, nu and Q2 comparisons
+  plot_hermes_2011.py                 nu in three z_h slices for Ne, Kr and Xe
   cross_section_profile_comparison/
-    R_A/                             nuclear multiplicity ratios and poster
+    R_A/                             nuclear multiplicity ratios
     e_d/                             deuterium spectra
   model_comparison/
     R_A/                             nuclear multiplicity ratios
@@ -45,7 +46,7 @@ config file, independently of the working directory.
 
 The analyzer sets the cuts and bins. Plotting selects existing YODA results by
 the analysis YAML's `name` field. Both HERMES comparisons default to
-`HERMES_2012` for e+d and `HERMES_2007` for nuclear ratios. To run the
+`HERMES_2012` for e+d and the 2007 and 2011 nuclear ratios. To run the
 deuterium profiles alone, use
 
 ```bash
@@ -78,27 +79,28 @@ and its older alias `--tau-files`.
 All four spectra (`dndptdz`, `dndQ2dz`, `dndxbdz`, `dndz`) belong under
 `plots/HERMES/<comparison>/e_d/<analysis>/<dataset>/`. For historical
 `/ELECTRA_MC_2026_*` inputs, select `--analysis legacy`. The corresponding
-figures live under `e_d/legacy/default/`.
+figures live under `e_d/legacy/default/`. Both HERMES 2012 comparisons omit
+figure titles, including when a direct call supplies `--title`. Particle
+labels remain inside the panels.
 
-The [2012 configuration](../configs/hermes_2012_analysis_input.yaml) provides
-`zh`, `pt_zh`, `Q2_zh` and `xb_zh`. Each spectrum uses the total accepted DIS
-event count. The three double-differential spectra divide by both bin widths
-in the four z intervals with edges 0.2, 0.3, 0.4, 0.6 and 0.8. The Q2 and xB
-plotters check for `DISDenominator: total_accepted` before using the values
-and event-level errors. The lower panels interpolate between positive
-simulation points at the HEPData positions.
+The [2012 configuration](../configs/hermes_2012_analysis_input.yaml) normalizes
+`zh` and `pt_zh` to the total accepted DIS count. For `Q2_zh` and `xb_zh` the
+denominator is the DIS count in each Q² or xB bin times the z width. The
+inclusive z plot includes both bins below 0.2. The sliced plots use z edges
+0.2, 0.3, 0.4, 0.6 and 0.8. Ratios use matching bin values and event-level
+errors at the reported HEPData positions. Empty simulation bins are skipped.
 
-For older YODA files containing only `zh` and `pt2_zh_xb`, rebuild the
-[YAML analyzer](../../docs/analysis/yaml-oscar.md#build-and-run) and reanalyze
-the original OSCAR files with their matching DIS metadata. Use the updated
-2012 YAML for every sample in the dataset. Missing spectra are skipped and
-existing plots are left in place. Use a named dataset to preserve older figures.
+Reanalyze older samples using the updated 2012 YAML with the original OSCAR
+files and matching DIS metadata. The old momentum cut removed hadrons that
+cannot be recovered from YODA. The launcher skips datasets that use total
+DIS normalization for Q² or xB and leaves existing plots untouched. Use a
+named dataset to preserve older figures.
 
 ### Nuclear ratios
 
 Pass `--config FILE` and optionally `--output-dir DIR` to the ratio launchers.
 Set the top-level `analysis` in a plot config to the analyzer's name.
-HERMES defaults to `HERMES_2007`, CLAS to `CLAS_2021`, and EMC can identify
+The inclusive HERMES plot defaults to `HERMES_2007`, CLAS to `CLAS_2021`, and EMC can identify
 the beam from the standard analysis names or use an explicit `analysis` per
 sample. The published panels retain their own axis and species requirements.
 HERMES Fig. 2 runs only for 2007. For a custom HERMES profile comparison,
@@ -119,6 +121,34 @@ the experimental selection is inapplicable. Both targets must use the same
 analysis definition and bin edges. A 2012 deuterium file cannot supply the
 denominator for a 2007 nucleus. Keep the original 2007 deuterium files in
 `R_A/d/` when using dedicated 2012 datasets.
+
+### HERMES 2011 nuclear ratios
+
+Run `bash analysis/run_HERMES_plot_scripts.sh --observable R_A` for both
+comparisons. Each writes `RA_vs_nu_binned_zh.{pdf,png}` alongside the 2007
+figures. To render just the 2011 grid, use
+
+```bash
+python3 analysis/scripts/HERMES/plot_hermes_2011.py --comparison model
+python3 analysis/scripts/HERMES/plot_hermes_2011.py --comparison cross-section-profile
+```
+
+The grid retains its axes and bin key even without inputs. The red circles,
+green squares and blue triangles represent the 0.2–0.4, 0.4–0.7 and above-0.7
+z_h intervals. Line styles distinguish models or profiles with available curves.
+
+- Use [the 2011 analysis](../configs/hermes_2011_analysis_input.yaml) for the
+  `nu_zh` multiplicities per DIS event in each ν bin. Place matched YODA files
+  in `analysis/output/data/HERMES/<comparison>/R_A/HERMES_2011/{d,Ne,Kr,Xe}/`
+  using the same filenames as in 2007. A plot config with
+  `analysis: HERMES_2011` can supply explicit scenarios or a profile directory.
+  The ν edges are provisional until the measurements are available.
+- The optional `analysis/experimental_data/HERMES/R_A/HERMES_2011.csv` uses
+  `particle,nucleus,zh_low,zh_high,nu_low,nu_high,nu,R,stat,sys`. Use
+  `pip,pim,kp,km,p,pbar` as particle codes and leave `zh_high` empty for
+  the last slice. Give the ν limits and mean in GeV. Statistical bars and
+  full-bin systematic boxes use absolute uncertainties. The combined charged
+  pion tables from 2007 cannot supply these charge-separated measurements.
 
 ## Run selected workflows
 
@@ -182,12 +212,12 @@ and failures in red, including tracebacks and individual plot failures.
 The final summary reports completed and failed workflows.
 
 The runner invokes all four HERMES model/profile workflows (including the
-poster and Fig. 2 plots), both CLAS workflows with three pion figures each,
+2007 Fig. 2 and 2011 plots), both CLAS workflows with three pion figures each,
 both EMC comparisons, and the configured time comparison. Missing or empty
 inputs and absent requested histograms produce
 warnings; only the affected samples or curves are skipped. Available experimental
 points and simulations are still plotted, with legend entries for the curves
-that were drawn. If a figure has no available data, it is skipped successfully
+that were drawn. Except for the 2011 grid, a figure with no data is skipped successfully
 without writing a new figure. Existing figure files are left in place. Invalid
 configs, malformed supplied data, and incompatible bins or metadata still fail.
 The runner continues after these errors and exits with status 1 if any workflow

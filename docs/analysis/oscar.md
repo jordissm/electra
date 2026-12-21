@@ -354,8 +354,8 @@ The cross-section profile wrapper uses its own `RA_vs_zh_inputs.yaml`; its profi
 directory can contain `profile_*.yoda` or `tau*.yoda` files, paired by filename
 between deuterium and each nucleus. For a direct invocation, supply that
 config with `--comparison cross-section-profile` (`formation-time` remains a
-compatibility alias). Existing $R_A(z_h)$ grids and the
-poster script use the same selected event counts and exact bin alignment.
+compatibility alias). Both $R_A(z_h)$ grids use the same selected event
+counts and exact bin alignment.
 Different selection/acceptance/beam annotations across targets are rejected.
 The `e_d` scripts default to `HERMES_2012` and write all deuterium spectra
 under `e_d/<analysis>/<dataset>/`. Use `--analysis legacy` for historical

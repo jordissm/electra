@@ -302,8 +302,8 @@ cuts. An accepted event with no qualifying particles in a bin contributes a
 zero to that bin's event count and uncertainty calculation. With metadata
 weighting the denominator is the sum of accepted event weights.
 
-For example, the HERMES 2012 `Q2_zh` histogram divides the hadron count by
-`N_DIS,total * delta_Q2 * delta_zh`. Its YODA blocks carry
+For example, the HERMES 2012 `pt_zh` histogram divides the hadron count by
+`N_DIS,total * delta_pT * delta_zh`. Its YODA blocks carry
 `DISDenominator: total_accepted`. Normalized outputs retain
 `Normalization: per_DIS` for both denominator choices.
 
@@ -404,11 +404,16 @@ defines `zh_Q2_nu` with the exact z, Q2, and nu edges of Tables III–VIII in
 [arXiv:2109.09951v2](https://arxiv.org/abs/2109.09951v2). This supplies the
 slice histograms needed by the [CLAS Fig. 2/3 plotting script](https://github.com/jordissm/electra/blob/main/analysis/scripts/README.md).
 
-The HERMES 2012 e+d spectra use `per_total_dis` for `zh`, `pt_zh`, `Q2_zh`
-and `xb_zh`. The latter three use the plotting scripts' bin boundaries
-and divide by both axis widths. The separate `pt2_zh_xb` histogram retains
-its original per-xB-bin denominator and is outside the e+d plotting workflow.
-The inclusive 2012 z bins, inclusive CLAS bins, custom HERMES histograms and
+The HERMES 2012 e+d spectra use `per_total_dis` for `zh` and `pt_zh`.
+The `Q2_zh` and `xb_zh` histograms use `per_dis` with density only in z.
+For event variable V, the multiplicity is `N_h(V,z) / (N_DIS(V) * delta_z)`.
+The [HERMES binning](https://hermesmults.appspot.com/) includes the two
+inclusive z bins below 0.2 and extends to 15 GeV² in Q². The hadron cuts
+retain the 15 GeV upper momentum limit and have no minimum momentum.
+The separate `pt2_zh_xb` histogram retains its original per-xB-bin denominator
+and is outside the e+d plotting workflow.
+
+The inclusive CLAS bins, custom HERMES histograms and
 other starting configurations use illustrative research binning. Check their
 edges against the intended table before making a quantitative comparison.
 
