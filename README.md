@@ -147,20 +147,22 @@ bash analysis/run_HERMES_plot_scripts.sh --comparison profile --observable e_d
 ```
 
 This reads existing `profile_XXXXXX.yoda` files from
-`analysis/output/data/HERMES/cross_section_profile_comparison/R_A/d/` when the
-dedicated dataset is absent. It writes figures under
-`analysis/output/plots/HERMES/cross_section_profile_comparison/e_d/HERMES_2012/default/`.
-Use `--dataset NAME` for separate runs. Profile 000000 is late formation and
-000005 is early formation. Omit `--comparison profile --observable e_d` to
+`analysis/output/data/HERMES/HERMES_2012/cross_section_profile_comparison/M_A/d/`
+and writes figures under
+`analysis/output/plots/HERMES/HERMES_2012/cross_section_profile_comparison/M_d/`.
+Use `--dataset NAME` to append a run directory to both paths. The profiles are
+000004 (mean), 000005 (early formation) and 000000 (late formation).
+Omit `--comparison profile --observable e_d` to
 include the other three HERMES workflows with their own inputs. Add
 `--dry-run` to preview the selected commands.
 
 Run `bash analysis/run_HERMES_cross_section_profile_comparison_plot_scripts_R_A.sh`
 for the nuclear ratios. The default HERMES 2007 comparison requires matching
 2007 deuterium and nuclear files in
-`analysis/output/data/HERMES/cross_section_profile_comparison/R_A/{d,He,Ne,Kr,Xe}/`.
-Both ratio workflows also write the HERMES 2011 figure versus ν in three
-z_h intervals. Its panels remain empty until 2011 inputs are available.
+`analysis/output/data/HERMES/HERMES_2007/cross_section_profile_comparison/M_A/{d,He,Ne,Kr,Xe}/`.
+Both ratio workflows read the 2011 inputs from the corresponding `HERMES_2011`
+directory and write each year's figures to
+`analysis/output/plots/HERMES/<analysis>/<comparison>/R_A/`.
 The [plotting guide](analysis/scripts/README.md) explains dataset paths,
 analysis selection and custom ratio configs.
 
@@ -173,9 +175,10 @@ in the [plotting script guide](analysis/scripts/README.md).
 For CLAS or EMC model comparisons alone, run
 `bash analysis/run_CLAS_model_comparison_plot_scripts_R_A.sh` or
 `bash analysis/run_EMC_model_comparison_plot_scripts_R_A.sh`. Each uses its own
-config under `analysis/scripts/<EXPERIMENT>/model_comparison/R_A/`, reads inputs
-from `analysis/output/data/<EXPERIMENT>/model_comparison/R_A/`, and writes
+config under `analysis/scripts/<EXPERIMENT>/model_comparison/R_A/` and writes
 figures under `analysis/output/plots/<EXPERIMENT>/model_comparison/R_A/`.
+CLAS reads `analysis/output/data/CLAS/model_comparison/R_A/`.
+EMC reads `analysis/output/data/EMC/Ebeam_<GeV>/model_comparison/M_A/`.
 
 Plotting scripts are grouped by experiment under `analysis/scripts/HERMES/`
 and `analysis/scripts/CLAS/`; comparisons across experiments live under
@@ -188,11 +191,13 @@ the same launcher also writes separate pi+ and pi- figures binned in Q2 and nu
 for Figs. 2–3 using Tables III–VIII. Pass `--config` to overlay CLAS
 cross-section profiles as described in the guide.
 
-The EMC charged-hadron comparison (EMC Fig. 4 / eHIJING Fig. 18) is available
-through `analysis/run_EMC_cross_section_profile_comparison_plot_scripts_R_A.sh`
-and is included in the all-plots runner. It awaits the original experimental
-table in `analysis/experimental_data/EMC/R_A/Fig4.csv`; the plotting guide
-documents its CSV schema and optional simulation inputs. EMC scripts live
+Run `bash analysis/run_EMC_plot_scripts.sh` for both EMC charged-hadron
+comparisons (EMC Fig. 4 / eHIJING Fig. 18). Each pairs Cu and deuterium
+files in `analysis/output/data/EMC/Ebeam_<GeV>/<comparison>/M_A/{Cu,d}/`
+and plots the available energies separately on the same axes. Both workflows
+are included in the all-plots runner. Both read the eight Cu measurements
+and asymmetric error bars from `analysis/experimental_data/EMC/R_A/Fig4.csv`.
+The plotting guide documents the CSV schema and optional simulation inputs. EMC scripts live
 under `analysis/scripts/EMC/`.
 
 For pooled charged-hadron mean production and formation times versus `z_h`,

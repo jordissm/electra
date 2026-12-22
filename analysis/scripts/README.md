@@ -38,8 +38,8 @@ The time comparison uses multiple experiments, so it lives under
 [time analysis guide](../../docs/analysis/times-vs-zh.md).
 Experimental tables live under `analysis/experimental_data/<EXPERIMENT>/`.
 Simulation inputs live under `analysis/output/data/<EXPERIMENT>/` and figures
-under `analysis/output/plots/<EXPERIMENT>/`, followed by the comparison and
-observable directories. Input paths in plot configs resolve relative to the
+under `analysis/output/plots/<EXPERIMENT>/`. HERMES groups multiplicities and
+figures by analysis name before the comparison. Input paths in plot configs resolve relative to the
 config file, independently of the working directory.
 
 ## Choose an analysis and dataset
@@ -54,32 +54,39 @@ bash analysis/run_HERMES_plot_scripts.sh --comparison profile --observable e_d
 ```
 
 Both e+d launchers accept `--analysis NAME`, `--dataset NAME`, `--input-dir DIR`,
-`--output-dir DIR` and `--no-exp`. Keep independent runs under the following
-paths relative to `analysis/output/`.
+`--output-dir DIR` and `--no-exp`. The default paths relative to
+`analysis/output/` are
 
 ```text
-data/HERMES/<comparison>/e_d/<analysis>/<dataset>/*.yoda
-plots/HERMES/<comparison>/e_d/<analysis>/<dataset>/*.{pdf,png}
+data/HERMES/<analysis>/<comparison>/M_A/d/*.yoda
+plots/HERMES/<analysis>/<comparison>/M_d/*.{pdf,png}
 ```
 
-For example, place the next set of profiles in
-`data/HERMES/cross_section_profile_comparison/e_d/HERMES_2012/run2/` and
-append `--dataset run2` to the command above. The profile launcher compares
-`profile_000000.yoda` (late formation) and `profile_000005.yoda` (early formation).
-The model launcher uses the three model filenames listed below.
+For a separate run, place the next set of profiles in
+`data/HERMES/HERMES_2012/cross_section_profile_comparison/M_A/d/run2/` and
+append `--dataset run2` to the command above. This writes figures to
+`plots/HERMES/HERMES_2012/cross_section_profile_comparison/M_d/run2/`.
+The profile launcher compares `profile_000004.yoda` (mean),
+`profile_000005.yoda` (early formation) and `profile_000000.yoda` (late formation).
+The inclusive z plot uses green, red and blue for these profiles, respectively.
+All four plots follow the CLAS line styles, with solid lines for the mean,
+long dashes for early formation and dots for late formation. The sliced plots
+use color for the z interval.
+The model launcher uses the three model filenames listed below. Its inclusive
+z plot follows the CLAS model colors of black, olive and green.
+Both HERMES 2012 comparisons use the same y-axis limits, from 2e-4 to 2e1
+for inclusive z and 2e-4 to 2e3 for pT, Q² and xB. Ratio panels span -0.25 to 2.25.
 An explicit `--input-dir` points directly at the directory of YODA files.
 
-The e+d launchers look first in `data/HERMES/<comparison>/e_d/HERMES_2012/default/`.
-They also accept the original `data/HERMES/<comparison>/R_A/d/` location if
-the default dataset directory is absent. Named datasets never fall back.
-Use `--analysis auto` to infer the analysis from files in the original location
+Named datasets never fall back to the default files.
+Use `--analysis auto` to infer the analysis from files in the default 2012 directory
 or an explicit input directory. Direct Python calls support `--profile-files`
 and its older alias `--tau-files`.
 
 All four spectra (`dndptdz`, `dndQ2dz`, `dndxbdz`, `dndz`) belong under
-`plots/HERMES/<comparison>/e_d/<analysis>/<dataset>/`. For historical
+`M_d/`. For historical
 `/ELECTRA_MC_2026_*` inputs, select `--analysis legacy`. The corresponding
-figures live under `e_d/legacy/default/`. Both HERMES 2012 comparisons omit
+figures live under `plots/HERMES/legacy/<comparison>/M_d/`. Both HERMES 2012 comparisons omit
 figure titles, including when a direct call supplies `--title`. Particle
 labels remain inside the panels.
 
@@ -119,27 +126,30 @@ Place matched filenames under `run1/d/`, `run1/He/`, etc., or supply
 `scenarios` with individual paths as in the model config. Use `--no-exp` when
 the experimental selection is inapplicable. Both targets must use the same
 analysis definition and bin edges. A 2012 deuterium file cannot supply the
-denominator for a 2007 nucleus. Keep the original 2007 deuterium files in
-`R_A/d/` when using dedicated 2012 datasets.
+denominator for a 2007 nucleus. Keep the 2007 inputs under
+`data/HERMES/HERMES_2007/<comparison>/M_A/{d,He,Ne,Kr,Xe}/`.
 
 ### HERMES 2011 nuclear ratios
 
 Run `bash analysis/run_HERMES_plot_scripts.sh --observable R_A` for both
-comparisons. Each writes `RA_vs_nu_binned_zh.{pdf,png}` alongside the 2007
-figures. To render just the 2011 grid, use
+comparisons. Each writes `RA_vs_nu_binned_zh.{pdf,png}` under
+`plots/HERMES/HERMES_2011/<comparison>/R_A/`. The 2007 figures go under
+`plots/HERMES/HERMES_2007/<comparison>/R_A/`. An explicit `--output-dir`
+applies to both years. To render just the 2011 grid, use
 
 ```bash
 python3 analysis/scripts/HERMES/plot_hermes_2011.py --comparison model
 python3 analysis/scripts/HERMES/plot_hermes_2011.py --comparison cross-section-profile
 ```
 
-The grid retains its axes and bin key even without inputs. The red circles,
+The grid retains its axes, upper-right particle labels and bin key even without
+inputs. The profile comparison always carries the preliminary watermark. The red circles,
 green squares and blue triangles represent the 0.2–0.4, 0.4–0.7 and above-0.7
 z_h intervals. Line styles distinguish models or profiles with available curves.
 
 - Use [the 2011 analysis](../configs/hermes_2011_analysis_input.yaml) for the
   `nu_zh` multiplicities per DIS event in each ν bin. Place matched YODA files
-  in `analysis/output/data/HERMES/<comparison>/R_A/HERMES_2011/{d,Ne,Kr,Xe}/`
+  in `analysis/output/data/HERMES/HERMES_2011/<comparison>/M_A/{d,Ne,Kr,Xe}/`
   using the same filenames as in 2007. A plot config with
   `analysis: HERMES_2011` can supply explicit scenarios or a profile directory.
   The ν edges are provisional until the measurements are available.
@@ -207,9 +217,18 @@ The Bash entry point forwards options to `analysis/run_all_plot_scripts.py`.
 It uses `PYTHON` when set, then an active virtual or Conda environment, then
 `python3` on PATH.
 Each numbered heading identifies the workflow producing the messages below it.
-In a color terminal, file-write confirmations appear in green, warnings in yellow,
-and failures in red, including tracebacks and individual plot failures.
-The final summary reports completed and failed workflows.
+Blue `[info]` lines show the filename and directory of each expected input
+found during a workflow. The runner reports each file once per workflow.
+HERMES deuterium headings use `M_d (e+d)` for the plots made from `M_A/d/`
+inputs. The command-line selector remains `--observable e_d`.
+
+Successful saves appear in green. Yellow warnings identify saves with only
+measurements when all requested simulations were missing or skipped. Explicit
+`--data-only` runs use the normal green confirmation. A saved grid with no
+measurements or simulation curves gets an empty-figure warning and a yellow
+entry in the centered **Workflow results** box. Skipped figures do not count
+as empty saves. Warnings leave the exit status unchanged. Failures and
+tracebacks appear in red.
 
 The runner invokes all four HERMES model/profile workflows (including the
 2007 Fig. 2 and 2011 plots), both CLAS workflows with three pion figures each,
@@ -253,8 +272,8 @@ The Bash entry point also uses `PYTHON` to start the runner.
 The runner reads existing analysis outputs; it does not
 generate simulation events.
 
-The EMC workflow reads `analysis/experimental_data/EMC/R_A/Fig4.csv`, which
-is pending the original experimental table. Use `--emc-data-file FILE` to
+The EMC workflow reads `analysis/experimental_data/EMC/R_A/Fig4.csv` by
+default. Use `--emc-data-file FILE` to
 select another CSV, `--emc-config FILE` to select simulation profiles,
 `--emc-model-config FILE` to select model inputs, or `--emc-data-only` to omit
 simulation overlays from both comparisons. Missing measurements are skipped;
@@ -279,9 +298,9 @@ and direct Python entry points. Use `--config FILE` to override it, `--data-only
 to omit simulations, or `--no-exp` to omit experimental points. Other figure
 options are shared with the corresponding profile plotter.
 
-Model inputs are read from
-`analysis/output/data/<EXPERIMENT>/model_comparison/R_A/{d,<TARGET>}/` and figures
-are written to `analysis/output/plots/<EXPERIMENT>/model_comparison/R_A/`.
+CLAS reads model inputs from `analysis/output/data/CLAS/model_comparison/R_A/{d,<TARGET>}/`.
+EMC reads `analysis/output/data/EMC/Ebeam_<GeV>/model_comparison/M_A/{d,Cu}/`.
+Both write figures to `analysis/output/plots/<EXPERIMENT>/model_comparison/R_A/`.
 The supplied configs compare `ehijing-decays.yoda`, `ehijing-smash-decays-only.yoda`,
 and `ehijing-smash-decays-collisions.yoda` using black dotted, dash-dot, and solid
 lines, respectively. Edit the explicit paths and labels if your sample uses
@@ -290,9 +309,8 @@ from the baseline.
 
 CLAS config entries use `deuterium` and a `nuclei` mapping, like HERMES. EMC
 entries use the `samples` format documented below: each target/deuterium pair
-must have matching beam energy and analysis definitions. For separate EMC beam
-energies, add separate sample pairs with explicit paths; the reader retains
-each energy separately and does not average them.
+must have matching beam energy and analysis definitions. The default EMC
+paths use `Ebeam_{beam}` to select the available energies independently.
 
 Use `bash analysis/run_CLAS_plot_scripts.sh` or
 `bash analysis/run_EMC_plot_scripts.sh` to run both comparisons for one
@@ -427,22 +445,21 @@ acceptance or additional model is introduced.
 The EMC plot shows Cu relative to deuterium. It uses the CLAS axis ranges,
 profile colors and line styles, upper-right particle label, and lower-left legend.
 The references are [the EMC publication](https://doi.org/10.1007/BF01412322)
-and [eHIJING Fig. 18](https://arxiv.org/abs/2304.10779). Original experimental
-values have not been filled in: the empty `Fig4.example.csv` documents the
-input schema, and no points digitized from the eHIJING figure are used.
+and [eHIJING Fig. 18](https://arxiv.org/abs/2304.10779). Both comparisons
+read the eight Cu measurements in `analysis/experimental_data/EMC/R_A/Fig4.csv`.
+Each marker sits at `(z, R)` with a vertical bar from `R_low` to `R_high`.
+The table does not specify a beam energy or separate uncertainty components.
 
-Once the original EMC table is available, run:
+Run both comparisons with
 
 ```bash
-bash analysis/run_EMC_cross_section_profile_comparison_plot_scripts_R_A.sh \
-  --data-file /path/to/Fig4.csv
+bash analysis/run_EMC_plot_scripts.sh
 ```
 
-This writes PDF and PNG copies of `RA_vs_zh` under
-`analysis/output/plots/EMC/cross_section_profile_comparison/R_A/`. Place the table
-at `analysis/experimental_data/EMC/R_A/Fig4.csv` to use the default.
-The CSV requires `nucleus,z,R`, plus either a single absolute `error` or
-separate absolute `stat,sys`. Optional `z_low,z_high` specify bin bounds;
+Use `--data-file FILE` to supply another CSV. Each row requires `nucleus,z,R`
+and one uncertainty format. The default uses absolute endpoints
+`R_low,R_high` bracketing `R`. A single absolute `error` or separate absolute
+`stat,sys` values are also supported. Optional `z_low,z_high` specify bin bounds and
 optional `beam_energy` identifies a 100 or 280 GeV sample. Do not infer missing
 experimental beam assignments, bin edges, or an uncertainty decomposition.
 The script uses quoted z positions directly. It draws systematic boxes when
@@ -450,11 +467,26 @@ bin bounds exist and gray vertical systematic bars otherwise. A single quoted
 error is shown as one error bar. Statistical and systematic representations
 share one EMC legend symbol when both are supplied.
 
-For simulation overlays, pass `--config` with the adjacent
-`RA_vs_zh_inputs.yaml`. Discovery expects
-`<profile_directory>/{100,120,200,280}/{d,Cu}/profile_XXXXXX.yoda`, matching each
-available target to deuterium at the same energy and profile ID. Missing
-target/energy combinations are not synthesized. Explicit scenarios use:
+Both EMC scripts and their launchers use the adjacent `RA_vs_zh_inputs.yaml`
+by default. For example, the 100 and 280 GeV inputs live under these paths
+relative to `analysis/output/data/EMC/`.
+
+```text
+Ebeam_100/cross_section_profile_comparison/M_A/{d,Cu}/profile_XXXXXX.yoda
+Ebeam_100/model_comparison/M_A/{d,Cu}/ehijing-*.yoda
+Ebeam_280/cross_section_profile_comparison/M_A/{d,Cu}/profile_XXXXXX.yoda
+Ebeam_280/model_comparison/M_A/{d,Cu}/ehijing-*.yoda
+```
+
+The plotter expands `{beam}` in `profile_directory`, `nuclear` and `deuterium`
+paths for 100, 120, 200 and 280 GeV. It pairs files within each energy,
+skips missing or empty pairs and warns if a pair's beam metadata disagrees
+with the directory. Each comparison writes one PDF and PNG under
+`analysis/output/plots/EMC/<comparison>/R_A/`.
+
+Use `--config FILE` for custom inputs. A `profile_directory` without
+`{beam}` retains the older `<profile_directory>/<GeV>/{d,Cu}/` layout.
+Explicit scenarios can also specify a single pair directly.
 
 ```json
 {
@@ -475,8 +507,8 @@ target/energy combinations are not synthesized. Explicit scenarios use:
 }
 ```
 
-The existing EMC YAML analyzer configurations provide
-`/EMC_<energy>/zh/multiplicity_charged` at 100, 120, 200 and 280 GeV.
+The EMC reader recognizes `/EMC_<energy>/zh/multiplicity_charged` at
+100, 120, 200 and 280 GeV.
 The reader requires matching provenance, bins, beam energy, and a muon beam,
 and propagates the analyzer's event-level errors. Each target/deuterium pair
 uses one beam energy; 100 and 280 GeV curves are shown separately with circle
@@ -484,5 +516,5 @@ and square markers. The plotter does not average energies, choose luminosity
 weights, or merge normalized files. The supplied analyzer configurations still
 have illustrative binning and omit angular acceptance; match the original
 table's selections before interpreting overlays quantitatively. Use `--no-exp`
-with `--config` for simulation-only plots, and `--no-errorbars` to hide
+for simulation-only plots and `--no-errorbars` to hide
 simulation bands. Existing research data and analyzer selections are unchanged.

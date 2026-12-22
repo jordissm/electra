@@ -358,7 +358,8 @@ compatibility alias). Both $R_A(z_h)$ grids use the same selected event
 counts and exact bin alignment.
 Different selection/acceptance/beam annotations across targets are rejected.
 The `e_d` scripts default to `HERMES_2012` and write all deuterium spectra
-under `e_d/<analysis>/<dataset>/`. Use `--analysis legacy` for historical
+under `analysis/output/plots/HERMES/<analysis>/<comparison>/M_d/`.
+Use `--analysis legacy` for historical
 generic spectra. See the [plotting guide](../../analysis/scripts/README.md)
 for named datasets and the available observables. YAML ratio inputs use the
 analyzer's normalized multiplicities and event-level errors directly.
