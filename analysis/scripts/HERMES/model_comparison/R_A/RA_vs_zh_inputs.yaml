@@ -8,36 +8,36 @@
       "label": "eHIJING w. decays",
       "linestyle": ":",
       "color": "black",
-      "deuterium": "../../../../output/data/HERMES/model_comparison/R_A/d/ehijing-decays.yoda",
+      "deuterium": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/d/ehijing-decays.yoda",
       "nuclei": {
-        "He": "../../../../output/data/HERMES/model_comparison/R_A/He/ehijing-decays.yoda",
-        "Ne": "../../../../output/data/HERMES/model_comparison/R_A/Ne/ehijing-decays.yoda",
-        "Kr": "../../../../output/data/HERMES/model_comparison/R_A/Kr/ehijing-decays.yoda",
-        "Xe": "../../../../output/data/HERMES/model_comparison/R_A/Xe/ehijing-decays.yoda"
+        "He": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/He/ehijing-decays.yoda",
+        "Ne": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Ne/ehijing-decays.yoda",
+        "Kr": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Kr/ehijing-decays.yoda",
+        "Xe": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Xe/ehijing-decays.yoda"
       }
     },
     {
       "label": "eHIJING + SMASH (dec. only)",
       "linestyle": "-.",
       "color": "black",
-      "deuterium": "../../../../output/data/HERMES/model_comparison/R_A/d/ehijing-smash-decays-only.yoda",
+      "deuterium": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/d/ehijing-smash-decays-only.yoda",
       "nuclei": {
-        "He": "../../../../output/data/HERMES/model_comparison/R_A/He/ehijing-smash-decays-only.yoda",
-        "Ne": "../../../../output/data/HERMES/model_comparison/R_A/Ne/ehijing-smash-decays-only.yoda",
-        "Kr": "../../../../output/data/HERMES/model_comparison/R_A/Kr/ehijing-smash-decays-only.yoda",
-        "Xe": "../../../../output/data/HERMES/model_comparison/R_A/Xe/ehijing-smash-decays-only.yoda"
+        "He": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/He/ehijing-smash-decays-only.yoda",
+        "Ne": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Ne/ehijing-smash-decays-only.yoda",
+        "Kr": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Kr/ehijing-smash-decays-only.yoda",
+        "Xe": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Xe/ehijing-smash-decays-only.yoda"
       }
     },
     {
       "label": "eHIJING + SMASH (dec. and coll.)",
       "linestyle": "-",
       "color": "black",
-      "deuterium": "../../../../output/data/HERMES/model_comparison/R_A/d/ehijing-smash-decays-collisions.yoda",
+      "deuterium": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/d/ehijing-smash-decays-collisions.yoda",
       "nuclei": {
-        "He": "../../../../output/data/HERMES/model_comparison/R_A/He/ehijing-smash-decays-collisions.yoda",
-        "Ne": "../../../../output/data/HERMES/model_comparison/R_A/Ne/ehijing-smash-decays-collisions.yoda",
-        "Kr": "../../../../output/data/HERMES/model_comparison/R_A/Kr/ehijing-smash-decays-collisions.yoda",
-        "Xe": "../../../../output/data/HERMES/model_comparison/R_A/Xe/ehijing-smash-decays-collisions.yoda"
+        "He": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/He/ehijing-smash-decays-collisions.yoda",
+        "Ne": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Ne/ehijing-smash-decays-collisions.yoda",
+        "Kr": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Kr/ehijing-smash-decays-collisions.yoda",
+        "Xe": "../../../../output/data/HERMES/HERMES_2007/model_comparison/M_A/Xe/ehijing-smash-decays-collisions.yoda"
       }
     }
   ]

@@ -8,7 +8,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from plot_inputs import MissingDataError, optional_data, warn_skip
+from plot_inputs import MissingDataError, optional_data, report_found, warn_skip
 from plot_watermark import add_preliminary_watermark
 
 SELECTION = "HERMES_2007_FIG2_ZH_CHARGED_TIMES_V1"
@@ -65,6 +65,7 @@ def read_profiles(path):
                     current["bins"].append(tuple(map(float, fields)))
     if current is not None:
         raise ValueError(f"{path}: unterminated YODA profile")
+    report_found(path)
     return profiles
 
 

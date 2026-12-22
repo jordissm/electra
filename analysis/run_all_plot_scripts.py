@@ -9,12 +9,16 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import textwrap
 from typing import TextIO
 
 try:
-    from rich.console import Console
+    from rich.align import Align
+    from rich.console import Console, Group
+    from rich.panel import Panel
     from rich.table import Table
     from rich.text import Text
 except ModuleNotFoundError as exc:
@@ -28,6 +32,7 @@ TIMES = Path("experiment_comparison/hadronization_comparison/times_vs_zh")
 
 sys.path.insert(0, str(SCRIPTS))
 from HERMES.spectra import DEFAULT_ED_ANALYSIS
+from plot_inputs import EMPTY_FIGURE
 
 
 class PlotArgumentParser(argparse.ArgumentParser):
@@ -64,7 +69,8 @@ def parse_args() -> argparse.Namespace:
     scope.add_argument("--experiment", type=str.upper, choices=("HERMES", "CLAS", "EMC"),
                        help="run only this experiment, omitting the time comparison")
     scope.add_argument("--comparison", choices=COMPARISONS, help="select one comparison")
-    scope.add_argument("--observable", choices=("e_d", "R_A"), help="select one observable")
+    scope.add_argument("--observable", choices=("e_d", "R_A"),
+                       help="select deuterium multiplicities (e_d, M_d) or nuclear ratios (R_A)")
     selected, _ = scope.parse_known_args()
     parser = PlotArgumentParser(
         parents=[scope], description=__doc__, allow_abbrev=False,
@@ -111,7 +117,7 @@ def parse_args() -> argparse.Namespace:
                     group.add_argument(*options, type=path_argument if directory else identifier,
                                        metavar="DIR" if directory else "NAME",
                                        default=DEFAULT_ED_ANALYSIS if field == "analysis" else None,
-                                       help=f"HERMES {kind} e+d {field.replace('-', ' ')}"
+                                       help=f"HERMES {kind} M_d (e+d) {field.replace('-', ' ')}"
                                        + (" (default: %(default)s)" if field == "analysis" else ""))
     for experiment in ("CLAS", "EMC"):
         if selected.experiment not in (None, experiment) or selected.observable == "e_d":
@@ -191,7 +197,7 @@ def workflows(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
                         command.extend(["--" + field, value])
                 if args.hermes_no_exp:
                     command.append("--no-exp")
-                plan.append((f"{label} / e+d", command))
+                plan.append((f"{label} / M_d (e+d)", command))
             if args.observable == "e_d":
                 continue
             command = ["bash", str(ANALYSIS / f"{launcher}_R_A.sh")]
@@ -212,7 +218,7 @@ def workflows(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
             command.extend(args.plot_args)
             title = "published R_A data" if data_only else "R_A"
             if experiment == "HERMES":
-                title = "R_A (2007 and 2011)"
+                title = "R_A (2007 and 2011)" if not config else "R_A (custom config and 2011)"
             plan.append((f"{label} / {title}", command))
     if not (args.experiment or args.comparison or args.observable):
         plan.append(("Experiment comparison / hadronization times", [
@@ -222,14 +228,25 @@ def workflows(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     return plan
 
 
-def print_plot_output(stream: TextIO, console: Console, *, diagnostic: bool) -> None:
+def print_plot_output(stream: TextIO, console: Console | None, *, diagnostic: bool) -> bool:
     # The bash launchers label individual script failures "[warn]" and keep going.
     warning_source = False
+    empty = False
+    seen_inputs = set()
     for line in stream:
         message = line.lstrip()
         python_warning = re.search(r":\d+: \w*Warning:", message)
-        if message.startswith(("Wrote:", "Wrote ")):
+        if message.startswith("[info]"):
+            # Several plotters in one workflow can read the same input.
+            if message in seen_inputs:
+                continue
+            seen_inputs.add(message)
+            style = "blue"
+        elif message.startswith(("Wrote:", "Wrote ")):
             style = "green"
+        elif message.startswith(EMPTY_FIGURE):
+            empty = True
+            style = "yellow"
         elif re.match(r"\[warn\] \S+\.py failed\b", message):
             style = "red"
         elif python_warning or re.match(r"\[warn(?:ing)?\]|warning:", message, re.I):
@@ -242,25 +259,65 @@ def print_plot_output(stream: TextIO, console: Console, *, diagnostic: bool) -> 
         else:
             style = ""
         warning_source = bool(python_warning)
-        console.print(Text(line.rstrip("\n"), style=style), end="\n" if line.endswith("\n") else "",
-                      soft_wrap=True)
+        if console:
+            console.print(Text(line.rstrip("\n"), style=style), end="\n" if line.endswith("\n") else "",
+                          soft_wrap=True)
+        else:
+            print(line, file=sys.stderr if diagnostic else sys.stdout, end="", flush=True)
+    return empty
 
 
-def run_workflow(command: list[str], env: dict[str, str], console: Console, errors: Console) -> int:
+def run_workflow(command: list[str], env: dict[str, str], console: Console | None,
+                 errors: Console | None) -> tuple[int, bool]:
     with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, errors="replace") as child:
         # Drain both pipes while the plot runs, retaining stdout/stderr redirection.
         with ThreadPoolExecutor(max_workers=1) as pool:
             stderr = pool.submit(print_plot_output, child.stderr, errors, diagnostic=True)
-            print_plot_output(child.stdout, console, diagnostic=False)
-            stderr.result()
-        return child.wait()
+            empty = print_plot_output(child.stdout, console, diagnostic=False)
+            empty = stderr.result() or empty
+        return child.wait(), empty
+
+
+def print_summary(results, failures, console):
+    rows = []
+    for label, failure, empty in results:
+        outcome = f"Failed ({failure})" if failure else "Completed"
+        if empty:
+            outcome = (outcome + " / " if failure else "") + "Warning: empty plot"
+        style = "bold red" if failure else "bold yellow" if empty else "green"
+        rows.append((label, outcome, style))
+    totals = f"{len(results) - failures} completed, {failures} failed."
+    title = "Workflow results"
+    if console:
+        table = Table(header_style="bold", box=None, padding=(0, 1))
+        table.add_column("Workflow")
+        table.add_column("Outcome")
+        for label, outcome, style in rows:
+            table.add_row(label, Text(outcome, style=style))
+        color = "red" if failures else "yellow" if any(empty for _, _, empty in results) else "green"
+        content = Group(table, Text(totals, style=f"bold {color}", justify="center"))
+        console.print()
+        console.print(Align.center(Panel.fit(content, title=title, border_style=color)))
+    else:
+        columns = shutil.get_terminal_size().columns
+        lines = [title, *(f"{label}  {outcome}" for label, outcome, _ in rows), totals]
+        width = max(1, min(columns - 4, max(map(len, lines))))
+        border = "+" + "-" * (width + 2) + "+"
+        output = [border]
+        for line in lines:
+            for part in textwrap.wrap(line, width):
+                output.append("| " + (part.center(width) if line in (title, totals) else part.ljust(width)) + " |")
+        output.append(border)
+        print("\n" + "\n".join(line.center(columns).rstrip() for line in output),
+              file=sys.stderr if failures else sys.stdout)
 
 
 def main() -> int:
     args = parse_args()
     plan = workflows(args)
-    env = dict(os.environ, PYTHON=os.environ.get("PYTHON") or sys.executable, PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHON=os.environ.get("PYTHON") or sys.executable,
+               PYTHONUNBUFFERED="1", ELECTRA_PLOT_INFO="1")
     console = Console(highlight=False) if Console else None
     errors = Console(stderr=True, highlight=False) if Console else None
 
@@ -279,15 +336,13 @@ def main() -> int:
         if args.dry_run:
             report(shlex.join(command))
             continue
+        empty = False
         try:
-            if console:
-                code = run_workflow(command, env, console, errors)
-            else:
-                code = subprocess.run(command, env=env).returncode
+            code, empty = run_workflow(command, env, console, errors)
             failure = f"exit {code}" if code else ""
         except OSError as exc:
             failure = str(exc)
-        results.append((label, failure))
+        results.append((label, failure, empty))
         if failure:
             failures += 1
             report(f"{label} Failed ({failure})", "bold red", error=True)
@@ -296,18 +351,7 @@ def main() -> int:
         report(f"Dry run complete. {len(plan)} workflows planned.", "bold")
         return 0
 
-    if console:
-        table = Table(title="Workflow results", title_justify="left", header_style="bold", box=None)
-        table.add_column("Workflow")
-        table.add_column("Outcome")
-        for label, failure in results:
-            outcome = Text(f"Failed ({failure})", style="bold red") if failure else Text("Completed", style="green")
-            table.add_row(label, outcome)
-        summary = errors if failures else console
-        summary.print()
-        summary.print(table)
-    report(f"{len(plan) - failures} completed, {failures} failed.",
-           "bold red" if failures else "bold green", error=bool(failures))
+    print_summary(results, failures, errors if failures else console)
     return int(bool(failures))
 
 

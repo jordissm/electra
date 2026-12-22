@@ -9,7 +9,6 @@ import sys
 from typing import Dict, List, Tuple
 
 import matplotlib.pyplot as plt
-from matplotlib.legend_handler import HandlerBase
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import AutoMinorLocator, MultipleLocator
@@ -17,72 +16,15 @@ from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ANALYSIS_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
 sys.path.insert(0, str(Path(ANALYSIS_DIR) / "scripts"))
-from plot_inputs import MissingDataError, available_file, optional_data, warn_skip
+from plot_inputs import MissingDataError, available_file, optional_data, report_found, report_saved, warn_skip
 from plot_watermark import add_preliminary_watermark
+from HERMES.cross_section_profile_comparison.e_d.style import draw_legend
 from HERMES.spectra import configure, ratio_points_with_errors, spectrum, FORMATION
+from profile_styles import PROFILE_STYLES as CLAS_PROFILE_STYLES
 
-# Match the early/late formation line styles in the other e+d plots.
-PROFILE_STYLES = {pid: (label, "black", line) for pid, (label, line) in FORMATION.items()}
-
-
-class DataLegendHandle:
-    def __init__(self, filled: bool):
-        self.filled = filled
-
-
-class HandlerDataLegend(HandlerBase):
-    def create_artists(
-        self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
-    ):
-        cx = xdescent + 0.5 * width
-        cy = ydescent + 0.5 * height
-        box_w = 0.70 * width
-        box_h = 0.65 * height
-        cap_w = 0.24 * width
-
-        box = Rectangle(
-            (cx - 0.5 * box_w, cy - 0.5 * box_h),
-            box_w,
-            box_h,
-            facecolor="0.85",
-            edgecolor="black",
-            alpha=0.45,
-            linewidth=1.0,
-            transform=trans,
-        )
-        err = Line2D(
-            [cx, cx],
-            [cy - 0.5 * box_h, cy + 0.5 * box_h],
-            color="black",
-            linewidth=1.2,
-            transform=trans,
-        )
-        cap_low = Line2D(
-            [cx - 0.5 * cap_w, cx + 0.5 * cap_w],
-            [cy - 0.5 * box_h, cy - 0.5 * box_h],
-            color="black",
-            linewidth=1.2,
-            transform=trans,
-        )
-        cap_high = Line2D(
-            [cx - 0.5 * cap_w, cx + 0.5 * cap_w],
-            [cy + 0.5 * box_h, cy + 0.5 * box_h],
-            color="black",
-            linewidth=1.2,
-            transform=trans,
-        )
-        marker = Line2D(
-            [cx],
-            [cy],
-            marker="o",
-            linestyle="none",
-            color="black",
-            markerfacecolor="black" if orig_handle.filled else "none",
-            markeredgecolor="black",
-            markersize=10,
-            transform=trans,
-        )
-        return [box, err, cap_low, cap_high, marker]
+PROFILE_STYLES = {
+    pid: (label, CLAS_PROFILE_STYLES[pid][1], line) for pid, (label, line) in FORMATION.items()
+}
 
 
 def suffix_from_hepdata_particle(particle: str) -> str:
@@ -242,7 +184,7 @@ def build_formation_time_scenario_defs(yoda_paths: List[str]):
         color, linestyle = scenario_styles[label]
         scenario_defs.append(([path], label, linestyle, color))
     if not scenario_defs:
-        warn_skip("No nonempty early/late formation YODA files to compare")
+        warn_skip("No nonempty mean, early or late formation YODA files to compare")
     return scenario_defs
 
 
@@ -281,8 +223,8 @@ def main():
         nargs="*",
         default=[],
         help=(
-            "Input profile_XXXXXX.yoda files; only profile_000000 (Late formation) "
-            "and profile_000005 (Early formation) are plotted. "
+            "Input profile_XXXXXX.yoda files for profile_000004 (Mean), "
+            "profile_000005 (Early formation) and profile_000000 (Late formation). "
             "Legacy tau=0.0fm.yoda and tau=inf.yoda filenames are also supported."
         ),
     )
@@ -362,17 +304,6 @@ def main():
         "--xlim", nargs=2, type=float, default=(0.05, 1.10), metavar=("XMIN", "XMAX")
     )
     ap.add_argument(
-        "--ylim", nargs=2, type=float, default=(2e-4, 2e1), metavar=("YMIN", "YMAX")
-    )
-    ap.add_argument(
-        "--ratio-ylim",
-        nargs=2,
-        type=float,
-        default=(-0.25, 2.25),
-        metavar=("YMIN", "YMAX"),
-        help="Y-axis limits for the simulation/data ratio panels.",
-    )
-    ap.add_argument(
         "--legend-loc",
         default="lower left",
         help="Legend location inside panels (default: lower left).",
@@ -427,7 +358,6 @@ def main():
         main_axes.append(ax)
         ratio_axes.append(ratio_ax)
 
-    data_handles = []
 
     for ipanel, (ax, ratio_ax, (suf, title)) in enumerate(
         zip(main_axes, ratio_axes, panel_defs)
@@ -494,6 +424,7 @@ def main():
             else:
                 values = optional_data(load_hepdata_deuteron_points, exp_file)
                 if values is not None:
+                    report_found(exp_file)
                     ex, ey, estat, esys = values
                     ex_spans = bin_spans_from_edges(len(ex), args.zh_bin_edges)
                     ex_p, ey_p, estat_p, esys_p, ex_spans_p = [], [], [], [], []
@@ -594,11 +525,8 @@ def main():
                 markeredgecolor="black",
             )
 
-        if ipanel == 0:
-            data_handles.append(DataLegendHandle(True))
-
     if not plotted_scenarios and not has_experimental_data:
-        warn_skip("No available data for HERMES spectrum figure")
+        warn_skip(f"No available data for {args.analysis} M_d figure {args.output_filename}")
         plt.close(fig)
         return
 
@@ -613,22 +541,7 @@ def main():
         )
         for _paths, label, linestyle, sim_color in scenario_defs if label in plotted_scenarios
     ]
-    legend_handles = list(scenario_handles)
-    legend_labels = [handle.get_label() for handle in scenario_handles]
-    if has_experimental_data:
-        legend_handles.extend(data_handles)
-        legend_labels.append("HERMES")
-    main_axes[0].legend(
-        handles=legend_handles,
-        labels=legend_labels,
-        handler_map={DataLegendHandle: HandlerDataLegend()},
-        loc=args.legend_loc,
-        bbox_to_anchor=(0.02, 0.02),
-        frameon=False,
-        fontsize=15,
-        handlelength=3.0,
-        borderaxespad=0.0,
-    )
+    draw_legend(main_axes[0], scenario_handles, show_data=has_experimental_data, loc=args.legend_loc)
 
     if args.title:
         fig.suptitle(args.title, fontsize=24)
@@ -637,11 +550,12 @@ def main():
     fig.subplots_adjust(wspace=0.00, hspace=0.00)
     os.makedirs(args.output_dir, exist_ok=True)
     output_stem = os.path.splitext(args.output_filename)[0]
-    add_preliminary_watermark(fig)
+    if args.analysis != "HERMES_2012":
+        add_preliminary_watermark(fig)
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)
-        print(f"Wrote: {output_path}")
+        report_saved(output_path, missing_simulation=not plotted_scenarios)
 
 
 if __name__ == "__main__":

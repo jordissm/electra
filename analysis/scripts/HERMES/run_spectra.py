@@ -9,6 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from HERMES.paths import multiplicity_dir, plot_dir
 from HERMES.spectra import AXES, DEFAULT_ED_ANALYSIS, FORMATION, matching_histograms
 from plot_inputs import available_file, warn_skip
 from yoda_inputs import select_analysis
@@ -36,27 +37,22 @@ def main():
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--no-exp", action="store_true")
     args = parser.parse_args()
-    root = HERE.parents[1] / "output"
-    data = root / "data/HERMES" / args.comparison
-    plots = root / "plots/HERMES" / args.comparison
+    dataset = Path() if args.dataset == "default" else Path(args.dataset)
     directory = args.input_dir
     if directory is None:
-        if args.analysis == "auto":
-            if args.dataset != "default":
-                parser.error("Use --analysis NAME with --dataset, or provide --input-dir")
-            directory = data / "R_A/d"
-        else:
-            directory = data / "e_d" / args.analysis / args.dataset
-            if not directory.exists() and args.dataset == "default":
-                directory = data / "R_A/d"
+        if args.analysis == "auto" and args.dataset != "default":
+            parser.error("Use --analysis NAME with --dataset, or provide --input-dir")
+        name = DEFAULT_ED_ANALYSIS if args.analysis == "auto" else args.analysis
+        directory = multiplicity_dir(name, args.comparison) / "d" / dataset
     if args.comparison == "model_comparison":
         files = [directory / f"{stem}.yoda" for stem in MODELS.values()]
         inputs = [arg for key, path in zip(MODELS, files) for arg in (f"--{key}", str(path))]
         samples = [path for path in files if available_file(path)]
     else:
-        files = [p for p in sorted(directory.glob("profile_*.yoda")) if available_file(p)]
+        files = [directory / f"profile_{pid}.yoda" for pid in FORMATION]
+        files = [p for p in files if available_file(p)]
         inputs = ["--profile-files", *map(str, files)]
-        samples = [p for p in files if p.stem.removeprefix("profile_") in FORMATION]
+        samples = files
     if not samples:
         warn_skip(f"No matching simulation inputs in {directory}")
     analysis = select_analysis(files, args.analysis)
@@ -71,8 +67,8 @@ def main():
         warn_skip(f"{directory} uses the old total-DIS normalization for Q2 or xB. "
                   "Reanalyze the OSCAR files with the updated hermes_2012_analysis_input.yaml")
         return 0
-    output = args.output_dir or plots / "e_d" / analysis / args.dataset
-    print(f"HERMES e+d / {analysis} / {args.dataset} from {directory}", flush=True)
+    output = args.output_dir or plot_dir(analysis, args.comparison, "M_d") / dataset
+    print(f"{analysis} / M_d (e+d) / dataset {args.dataset} from {directory.resolve()}", flush=True)
     failures = 0
     for observable, axis in AXES.items():
         if analysis != "legacy" and samples and not any(

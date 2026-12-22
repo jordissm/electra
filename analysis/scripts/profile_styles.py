@@ -1,4 +1,4 @@
-"""Cross-section profile IDs and plotting styles used by CLAS and HERMES Fig. 2."""
+"""Cross-section profile IDs and plotting styles used by CLAS and HERMES."""
 
 # In legend order, down the left column and then the right.
 PROFILE_STYLES = {

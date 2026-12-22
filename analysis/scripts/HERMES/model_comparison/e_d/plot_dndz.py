@@ -17,7 +17,7 @@ from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ANALYSIS_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
 sys.path.insert(0, str(Path(ANALYSIS_DIR) / "scripts"))
-from plot_inputs import MissingDataError, optional_data, warn_skip
+from plot_inputs import MissingDataError, optional_data, report_found, report_saved, warn_skip
 from plot_watermark import add_preliminary_watermark
 from HERMES.spectra import configure, ratio_points_with_errors, spectrum
 
@@ -322,17 +322,6 @@ def main():
         "--xlim", nargs=2, type=float, default=(0.05, 1.10), metavar=("XMIN", "XMAX")
     )
     ap.add_argument(
-        "--ylim", nargs=2, type=float, default=(2e-4, 2e1), metavar=("YMIN", "YMAX")
-    )
-    ap.add_argument(
-        "--ratio-ylim",
-        nargs=2,
-        type=float,
-        default=(-0.25, 2.25),
-        metavar=("YMIN", "YMAX"),
-        help="Y-axis limits for the simulation/data ratio panels.",
-    )
-    ap.add_argument(
         "--legend-loc",
         default="lower left",
         help="Legend location inside panels (default: lower left).",
@@ -351,16 +340,19 @@ def main():
             args.ehijing_decays,
             "eHIJING w. decays",
             ":",
+            "black",
         ),
         (
             args.smash_decays_only,
             "eHIJING + SMASH (dec. only)",
             "-.",
+            "olive",
         ),
         (
             args.smash_decays_collisions,
             "eHIJING + SMASH (dec. and coll.)",
             "-",
+            "green",
         ),
     ]
 
@@ -404,7 +396,6 @@ def main():
         ratio_axes.append(ratio_ax)
 
     data_handles = []
-    sim_color = "black"
 
     for ipanel, (ax, ratio_ax, (suf, title)) in enumerate(
         zip(main_axes, ratio_axes, panel_defs)
@@ -471,6 +462,7 @@ def main():
             else:
                 values = optional_data(load_hepdata_deuteron_points, exp_file)
                 if values is not None:
+                    report_found(exp_file)
                     ex, ey, estat, esys = values
                     ex_spans = bin_spans_from_edges(len(ex), args.zh_bin_edges)
                     ex_p, ey_p, estat_p, esys_p, ex_spans_p = [], [], [], [], []
@@ -484,7 +476,7 @@ def main():
                     exp_points = (ex_p, ey_p, estat_p, esys_p, ex_spans_p)
                     has_experimental_data = has_experimental_data or bool(ex_p)
 
-        for paths, _scenario_label, linestyle in scenario_defs:
+        for paths, _scenario_label, linestyle, sim_color in scenario_defs:
             for yp in paths:
                 values = optional_data(spectrum, yp, args, suf, hist_path)
                 if values is None:
@@ -575,7 +567,7 @@ def main():
             data_handles.append(DataLegendHandle(True))
 
     if not plotted_scenarios and not has_experimental_data:
-        warn_skip("No available data for HERMES spectrum figure")
+        warn_skip(f"No available data for {args.analysis} M_d figure {args.output_filename}")
         plt.close(fig)
         return
 
@@ -588,7 +580,7 @@ def main():
             linewidth=2.2,
             label=label,
         )
-        for _paths, label, linestyle in scenario_defs if label in plotted_scenarios
+        for _paths, label, linestyle, sim_color in scenario_defs if label in plotted_scenarios
     ]
     sim_legend = main_axes[0].legend(
         handles=scenario_handles,
@@ -622,7 +614,7 @@ def main():
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)
-        print(f"Wrote: {output_path}")
+        report_saved(output_path, missing_simulation=not plotted_scenarios)
 
 
 if __name__ == "__main__":

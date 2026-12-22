@@ -5,7 +5,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERMES_DIR="${SCRIPT_DIR}/scripts/HERMES"
 PLOT_SCRIPT_DIR="${HERMES_DIR}/model_comparison/R_A"
 EXPERIMENTAL_DATA_DIR="${SCRIPT_DIR}/experimental_data"
-OUTPUT_DIR="${SCRIPT_DIR}/output/plots/HERMES/model_comparison/R_A"
 PYTHON="${PYTHON:-python3}"
 FAILURES=0
 
@@ -19,7 +18,6 @@ run_plot() {
   if ! "${PYTHON}" "${script_path}" \
     --config "${PLOT_SCRIPT_DIR}/RA_vs_zh_inputs.yaml" \
     --data-dir "${EXPERIMENTAL_DATA_DIR}/HERMES/R_A" \
-    --output-dir "${OUTPUT_DIR}" \
     --output-filename "${output_filename}" \
     "$@"; then
     echo "[warn] ${script_path##*/} failed; continuing." >&2

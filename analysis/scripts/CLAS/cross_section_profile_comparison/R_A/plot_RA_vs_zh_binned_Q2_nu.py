@@ -17,7 +17,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parents[1]))
 sys.path.insert(0, str(SCRIPT_DIR))
 from clas2021 import NU_BINS, Q2_BINS, load_ratio
-from plot_inputs import optional_data, warn_skip
+from plot_inputs import optional_data, report_found, report_saved, warn_skip
 from plot_RA_vs_zh import (
     ANALYSIS_DIR, DEFAULT_XLIM, DEFAULT_YLIM, NUCLEI, PARTICLES, PROFILE_STYLES,
     format_panel, load_scenarios,
@@ -51,6 +51,7 @@ def load_experiment(filename):
             warn_skip(f"No CLAS measurements for {key} in {filename}")
         if any(a[1] > b[0] for a, b in zip(values, values[1:])):
             raise ValueError(f"Missing or overlapping CLAS bins for {key}")
+    report_found(filename)
     return points
 
 
@@ -140,6 +141,7 @@ def create_figure(particle, experiment, scenarios, args, *, profile_comparison=T
     if args.title:
         fig.suptitle(args.title, fontsize=24, y=.985)
     fig.subplots_adjust(left=.09, right=.93, bottom=.09, top=.93 if args.title else .96)
+    fig.has_simulation = bool(plotted)
     return fig
 
 
@@ -183,7 +185,7 @@ def main(*, comparison="cross_section_profile_comparison", default_config=None, 
         for extension in (".pdf", ".png"):
             path = args.output_dir / (Path(args.output_filename).stem + "_" + particle + extension)
             fig.savefig(path, dpi=200)
-            print(f"Wrote: {path}")
+            report_saved(path, missing_simulation=not args.data_only and not fig.has_simulation)
         plt.close(fig)
 
 

@@ -7,8 +7,8 @@
       "samples": [
         {
           "nucleus": "Cu",
-          "nuclear": "../../../../output/data/EMC/model_comparison/R_A/Cu/ehijing-decays.yoda",
-          "deuterium": "../../../../output/data/EMC/model_comparison/R_A/d/ehijing-decays.yoda"
+          "nuclear": "../../../../output/data/EMC/Ebeam_{beam}/model_comparison/M_A/Cu/ehijing-decays.yoda",
+          "deuterium": "../../../../output/data/EMC/Ebeam_{beam}/model_comparison/M_A/d/ehijing-decays.yoda"
         }
       ]
     },
@@ -19,8 +19,8 @@
       "samples": [
         {
           "nucleus": "Cu",
-          "nuclear": "../../../../output/data/EMC/model_comparison/R_A/Cu/ehijing-smash-decays-only.yoda",
-          "deuterium": "../../../../output/data/EMC/model_comparison/R_A/d/ehijing-smash-decays-only.yoda"
+          "nuclear": "../../../../output/data/EMC/Ebeam_{beam}/model_comparison/M_A/Cu/ehijing-smash-decays-only.yoda",
+          "deuterium": "../../../../output/data/EMC/Ebeam_{beam}/model_comparison/M_A/d/ehijing-smash-decays-only.yoda"
         }
       ]
     },
@@ -31,8 +31,8 @@
       "samples": [
         {
           "nucleus": "Cu",
-          "nuclear": "../../../../output/data/EMC/model_comparison/R_A/Cu/ehijing-smash-decays-collisions.yoda",
-          "deuterium": "../../../../output/data/EMC/model_comparison/R_A/d/ehijing-smash-decays-collisions.yoda"
+          "nuclear": "../../../../output/data/EMC/Ebeam_{beam}/model_comparison/M_A/Cu/ehijing-smash-decays-collisions.yoda",
+          "deuterium": "../../../../output/data/EMC/Ebeam_{beam}/model_comparison/M_A/d/ehijing-smash-decays-collisions.yoda"
         }
       ]
     }

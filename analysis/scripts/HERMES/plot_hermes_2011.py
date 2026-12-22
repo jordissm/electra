@@ -16,26 +16,27 @@ HERE = Path(__file__).resolve().parent
 ANALYSIS = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 from HERMES.hermes2007 import ratio_from_spectra
+from HERMES.paths import COMPARISONS, multiplicity_dir, plot_dir
 from HERMES.model_comparison.R_A import plot_RA_vs_zh as models
 from HERMES.cross_section_profile_comparison.R_A import plot_RA_vs_zh as profiles
-from plot_inputs import optional_data
+from plot_inputs import available_file, optional_data, report_saved, warn_skip
 from plot_watermark import add_preliminary_watermark
 from yoda_inputs import multiplicity, read_file
 
 NUCLEI = ("Ne", "Kr", "Xe")
-PARTICLES = {"pip": r"$\pi^+$", "pim": r"$\pi^-$", "kp": r"$K^+$",
-             "km": r"$K^-$", "p": r"$p$", "pbar": r"$\bar{p}$"}
+PARTICLES = {"pip": r"$\boldsymbol{\pi^+}$", "pim": r"$\boldsymbol{\pi^-}$",
+             "kp": r"$\boldsymbol{K^+}$", "km": r"$\boldsymbol{K^-}$",
+             "p": r"$\boldsymbol{p}$", "pbar": r"$\boldsymbol{\bar{p}}$"}
 ZH_BINS = ((.2, .4), (.4, .7), (.7, 4.0))
 ZH_STYLES = (("red", "o", r"$0.2 < z_h < 0.4$"),
              ("green", "s", r"$0.4 < z_h < 0.7$"),
              ("blue", "^", r"$z_h > 0.7$"))
-COMPARISONS = {"model": "model_comparison", "cross-section-profile": "cross_section_profile_comparison"}
 
 
 def load_experiment(path):
     """Read charge-separated measurements only, never the 2007 combined-pion tables."""
     points = {}
-    if not path.is_file():
+    if not available_file(path):
         return points
     with path.open(newline="") as stream:
         for row in csv.DictReader(line for line in stream if not line.startswith("#")):
@@ -88,8 +89,9 @@ def load_scenarios(comparison, config_path):
         return reader.scenario_defs_from_config(config, str(config_path.parent))
 
     # Reuse the comparison's styles and filenames, keeping the 2007 inputs separate.
-    directory = ANALYSIS / "output/data/HERMES" / comparison / "R_A/HERMES_2011"
+    directory = multiplicity_dir("HERMES_2011", comparison)
     if not (directory / "d").is_dir():
+        warn_skip(f"Missing HERMES_2011 deuterium directory {directory / 'd'}")
         return []
     if reader is profiles:
         config = {"profile_directory": str(directory), "nuclei": NUCLEI}
@@ -111,7 +113,7 @@ def draw_points(ax, points, color, marker):
                 elinewidth=.45, capsize=1.2, capthick=.45, zorder=10)
 
 
-def create_figure(experiment, scenarios, *, ylim=(-.2, 1.7), no_errorbars=False):
+def create_figure(experiment, scenarios, *, ylim=(-.2, 1.7), no_errorbars=False, profile_comparison=False):
     fig, axes = plt.subplots(len(PARTICLES), len(NUCLEI), sharex=True, sharey=True,
                              figsize=(7.2, 9.1), gridspec_kw={"wspace": 0, "hspace": 0})
     axes[0, 0].set(xlim=(4, 23.5), ylim=ylim)
@@ -132,7 +134,9 @@ def create_figure(experiment, scenarios, *, ylim=(-.2, 1.7), no_errorbars=False)
                 ax.set_xlabel(r"$\nu$ [GeV]", fontsize=14)
             if column == 0:
                 ax.set_ylabel(r"$R^h_A$", fontsize=14)
-                ax.text(.075, .90, label, transform=ax.transAxes, va="top", fontsize=10)
+            ax.text(.95, .95, label, transform=ax.transAxes, ha="right", va="top",
+                    fontsize=12, fontweight="bold", zorder=11,
+                    bbox=dict(facecolor="white", edgecolor="none", alpha=.8, pad=.5))
 
             for index, (color, marker, _) in enumerate(ZH_STYLES):
                 points = experiment.get((species, nucleus, index), [])
@@ -162,8 +166,9 @@ def create_figure(experiment, scenarios, *, ylim=(-.2, 1.7), no_errorbars=False)
         if group:
             ax.legend(handles=group, fontsize=7, **style)
     fig.subplots_adjust(left=.095, right=.985, top=.96, bottom=.065)
-    if plotted or experiment:
+    if profile_comparison or plotted or experiment:
         add_preliminary_watermark(fig)
+    fig.has_simulation = bool(plotted)
     return fig
 
 
@@ -182,13 +187,14 @@ def main():
     config = args.config or HERE / comparison / "R_A/RA_vs_zh_inputs.yaml"
     scenarios = load_scenarios(comparison, config.resolve())
     points = {} if args.no_exp else load_experiment(args.data_dir / "HERMES_2011.csv")
-    fig = create_figure(points, scenarios, ylim=args.ylim, no_errorbars=args.no_errorbars)
-    output = args.output_dir or ANALYSIS / "output/plots/HERMES" / comparison / "R_A"
+    fig = create_figure(points, scenarios, ylim=args.ylim, no_errorbars=args.no_errorbars,
+                        profile_comparison=args.comparison == "cross-section-profile")
+    output = args.output_dir or plot_dir("HERMES_2011", comparison, "R_A")
     output.mkdir(parents=True, exist_ok=True)
     for extension in (".pdf", ".png"):
         path = output / (Path(args.output_filename).stem + extension)
         fig.savefig(path, dpi=200)
-        print(f"Wrote: {path}")
+        report_saved(path, empty=not points and not fig.has_simulation, missing_simulation=not fig.has_simulation)
     plt.close(fig)
 
 

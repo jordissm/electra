@@ -19,7 +19,8 @@ from matplotlib.ticker import AutoMinorLocator, MultipleLocator
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from hermes2007 import load_ratio, ratio_base
-from plot_inputs import optional_data, warn_skip
+from HERMES.paths import plot_dir
+from plot_inputs import available_file, optional_data, report_found, report_saved, warn_skip
 from plot_watermark import add_preliminary_watermark
 
 # Match the GP profiles, with distinct styles for the early/late limits.
@@ -96,6 +97,7 @@ class HandlerDataLegend(HandlerBase):
 def load_yaml_config(path: str) -> Dict[str, object]:
     with open(path, "r") as f:
         text = f.read()
+    report_found(path)
 
     try:
         import yaml  # type: ignore
@@ -417,11 +419,7 @@ def load_sim_ra(scenario, nucleus: str, species: str, hist_path: str):
     if nucleus_path is None:
         print(f"[warn] Scenario '{scenario['label']}' has no YODA path for {nucleus}")
         return None
-    if not os.path.exists(deuterium):
-        print(f"[warn] Missing deuterium YODA file: {deuterium}")
-        return None
-    if not os.path.exists(nucleus_path):
-        print(f"[warn] Missing {nucleus} YODA file: {nucleus_path}")
+    if not available_file(deuterium) or not available_file(nucleus_path):
         return None
 
     match = re.fullmatch(rf"/([A-Za-z0-9_-]+)/zh/multiplicity_{re.escape(species)}", hist_path)
@@ -453,20 +451,6 @@ def main():
     )
     ap.add_argument(
         "--output-dir",
-        default=os.path.abspath(
-            os.path.join(
-                SCRIPT_DIR,
-                "..",
-                "..",
-                "..",
-                "..",
-                "output",
-                "plots",
-                "HERMES",
-                "cross_section_profile_comparison",
-                "R_A",
-            )
-        ),
         help="Directory for output figures.",
     )
     ap.add_argument(
@@ -611,6 +595,7 @@ def main():
                     print(f"[warn] Missing HERMES R_A table for {nucleus} {particle}")
                 else:
                     ex, spans, ey, estat, esys = load_ra_points(exp_file)
+                    report_found(exp_file)
                     exp_points = (ex, spans, ey, estat, esys)
 
             for scenario in scenarios:
@@ -679,7 +664,7 @@ def main():
                 data_handle_added = True
 
     if not plotted_scenarios and not data_handle_added:
-        warn_skip("No available data for R_A figure")
+        warn_skip(f"No available data for {config.get('analysis', 'HERMES_2007')} R_A figure")
         plt.close(fig)
         return
 
@@ -744,13 +729,14 @@ def main():
 
     plt.tight_layout(rect=(0, 0, 1, 0.98 if args.title else 1))
     fig.subplots_adjust(wspace=0.00, hspace=0.00)
-    os.makedirs(args.output_dir, exist_ok=True)
+    output = args.output_dir or plot_dir(config.get("analysis", "HERMES_2007"), "cross_section_profile_comparison", "R_A")
+    os.makedirs(output, exist_ok=True)
     output_stem = os.path.splitext(args.output_filename)[0]
     add_preliminary_watermark(fig)
     for ext in (".pdf", ".png"):
-        output_path = os.path.join(args.output_dir, output_stem + ext)
+        output_path = os.path.join(output, output_stem + ext)
         plt.savefig(output_path, dpi=200)
-        print(f"Wrote: {output_path}")
+        report_saved(output_path, missing_simulation=not plotted_scenarios)
 
 
 if __name__ == "__main__":

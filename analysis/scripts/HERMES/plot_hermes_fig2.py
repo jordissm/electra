@@ -14,7 +14,8 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import AutoMinorLocator, LogLocator, MaxNLocator, NullFormatter
 
 from hermes2007 import load_ratio, ratio_base
-from plot_inputs import optional_data, warn_skip
+from HERMES.paths import COMPARISONS, plot_dir
+from plot_inputs import optional_data, report_found, report_saved, warn_skip
 from plot_watermark import add_preliminary_watermark
 from profile_styles import OPTIONAL_PROFILE_IDS, PROFILE_STYLES
 from model_comparison.R_A.plot_RA_vs_zh import load_yaml_config, particle_from_description
@@ -35,6 +36,7 @@ def experimental_points(data_dir, nucleus, axis, species):
         text = path.read_text()
         if not any(particle_from_description(line) == species for line in text.splitlines()):
             continue
+        report_found(path)
         rows = csv.reader(line for line in text.splitlines() if line and not line.startswith("#"))
         next(rows)
         return [tuple(map(float, row[:8])) for row in rows if len(row) >= 8]
@@ -55,7 +57,7 @@ def main():
     parser.add_argument("--include-profiles-abc", action="store_true",
                         default=os.environ.get("HERMES_INCLUDE_PROFILES_ABC") == "1",
                         help="Include Profiles A–C in the profile comparison (also HERMES_INCLUDE_PROFILES_ABC=1)")
-    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--output-filename", default="RA_fig2.pdf")
     parser.add_argument("--ylim", nargs=2, type=float, help="Override the ratio range for all panels")
     args = parser.parse_args()
@@ -182,13 +184,14 @@ def main():
                   handler_map={tuple: HandlerTuple(ndivide=1, pad=0)}, **legend_style)
     fig.subplots_adjust(left=.09, right=.98, top=1 - .65 / figsize[1],
                         bottom=1.05 / figsize[1], wspace=0, hspace=0)
-    output = Path(args.output_dir)
+    comparison = "cross-section-profile" if args.comparison == "formation-time" else args.comparison
+    output = args.output_dir or plot_dir("HERMES_2007", COMPARISONS[comparison], "R_A")
     output.mkdir(parents=True, exist_ok=True)
     add_preliminary_watermark(fig)
     for extension in (".pdf", ".png"):
         path = output / (Path(args.output_filename).stem + extension)
         fig.savefig(path, dpi=180)
-        print(f"Wrote: {path}")
+        report_saved(path, missing_simulation=not plotted_scenarios)
     plt.close(fig)
 
 

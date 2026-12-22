@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 from plot_times_vs_zh import plot_samples
-from plot_inputs import warn_skip
+from plot_inputs import report_found, warn_skip
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -18,6 +18,7 @@ DEFAULT_OUTPUT_DIR = SCRIPT_DIR.parents[3] / "output/plots/experiment_comparison
 def run(config_path, output_dir):
     config_path = Path(config_path).resolve()
     config = json.loads(config_path.read_text())
+    report_found(config_path)
     root = config_path.parent
     samples = config["samples"]
     if not samples:

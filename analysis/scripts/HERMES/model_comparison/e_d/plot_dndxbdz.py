@@ -17,7 +17,7 @@ from matplotlib.ticker import AutoMinorLocator, LogLocator, NullFormatter
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ANALYSIS_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "..", ".."))
 sys.path.insert(0, str(Path(ANALYSIS_DIR) / "scripts"))
-from plot_inputs import MissingDataError, optional_data, warn_skip
+from plot_inputs import MissingDataError, optional_data, report_found, report_saved, warn_skip
 from plot_watermark import add_preliminary_watermark
 from HERMES.spectra import configure, ratio_points_with_errors, spectrum
 
@@ -309,17 +309,6 @@ def main():
     ap.add_argument(
         "--xlim", nargs=2, type=float, default=(0.02, 0.7), metavar=("XMIN", "XMAX")
     )
-    ap.add_argument(
-        "--ylim", nargs=2, type=float, default=(2e-3, 3e3), metavar=("YMIN", "YMAX")
-    )
-    ap.add_argument(
-        "--ratio-ylim",
-        nargs=2,
-        type=float,
-        default=(-0.25, 2.25),
-        metavar=("YMIN", "YMAX"),
-        help="Y-axis limits for the simulation/data ratio panels.",
-    )
     ap.add_argument("--title", default="", help="Optional suptitle")
 
     args = configure(ap, "dndxbdz", "/ELECTRA_MC_2026_DNDXBDZ/dN_dxbdz",
@@ -464,6 +453,7 @@ def main():
                 else:
                     values = optional_data(load_hepdata_deuteron_points, exp_file)
                     if values is not None:
+                        report_found(exp_file)
                         ex, ey, estat, esys = values
                         ex_spans = bin_spans_from_edges(len(ex), args.xb_bin_edges)
                         ex_p, ey_p, estat_p, esys_p, ex_spans_p = [], [], [], [], []
@@ -581,7 +571,7 @@ def main():
         borderaxespad=0.0,
     )
     if not plotted_scenarios and not has_experimental_data:
-        warn_skip("No available data for HERMES spectrum figure")
+        warn_skip(f"No available data for {args.analysis} M_d figure {args.output_filename}")
         plt.close(fig)
         return
 
@@ -621,7 +611,7 @@ def main():
     for ext in (".pdf", ".png"):
         output_path = os.path.join(args.output_dir, output_stem + ext)
         plt.savefig(output_path, dpi=200)
-        print(f"Wrote: {output_path}")
+        report_saved(output_path, missing_simulation=not plotted_scenarios)
 
 
 if __name__ == "__main__":

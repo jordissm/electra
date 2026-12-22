@@ -11,13 +11,15 @@ import sys
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch, Rectangle
+from matplotlib.patches import Rectangle
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from clas2021 import load_ratio
-from plot_inputs import available_file, optional_data, warn_skip
+from plot_inputs import available_file, optional_data, report_found, report_saved, warn_skip
 from profile_styles import PROFILE_STYLES
-from ratio_plot_style import DEFAULT_XLIM, DEFAULT_YLIM, draw_ratio_legend, format_ratio_panel
+from ratio_plot_style import (
+    DEFAULT_XLIM, DEFAULT_YLIM, draw_ratio_legend, format_ratio_panel, measurement_legend_handle,
+)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ANALYSIS_DIR = SCRIPT_DIR.parents[3]
@@ -48,6 +50,7 @@ def load_experiment(filename):
             warn_skip(f"No CLAS measurements for {key} in {filename}")
         if any(a[1] > b[0] for a, b in zip(values, values[1:])):
             raise ValueError(f"Missing or overlapping CLAS bins for {key}")
+    report_found(filename)
     return points
 
 
@@ -61,6 +64,7 @@ def load_scenarios(filename):
         config = json.loads(filename.read_text())
     else:
         config = yaml.safe_load(filename.read_text())
+    report_found(filename)
     if not isinstance(config, dict):
         raise ValueError("CLAS plot config must be a mapping")
     if config.get("nuclei", list(NUCLEI)) != list(NUCLEI) or config.get(
@@ -288,13 +292,7 @@ def main(
     ]
     ax = axes[0, 0]
     if data_handle is not None:
-        legend_box = Patch(facecolor="0.75", edgecolor="black", alpha=systematic_alpha, linewidth=1.0)
-        # HERMES uses a separate data glyph with heavier caps in the legend.
-        data_handle = ax.errorbar(
-            [], [], yerr=[], fmt="o", color="black", markersize=10,
-            elinewidth=1.2, capthick=1.2, capsize=3.6,
-        )
-        data_handle = (legend_box, data_handle)
+        data_handle = measurement_legend_handle(ax, systematic_alpha)
     draw_ratio_legend(ax, handles, [s["label"] for s in scenarios],
                       profile_comparison=not model_comparison, data_handle=data_handle,
                       experiment_label="CLAS")
@@ -307,7 +305,7 @@ def main(
     for extension in (".pdf", ".png"):
         path = args.output_dir / (Path(args.output_filename).stem + extension)
         fig.savefig(path, dpi=200)
-        print(f"Wrote: {path}")
+        report_saved(path, missing_simulation=not args.data_only and not plotted_scenarios)
     plt.close(fig)
 
 

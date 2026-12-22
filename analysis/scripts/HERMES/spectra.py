@@ -3,13 +3,19 @@
 import math
 from pathlib import Path
 
+from HERMES.paths import plot_dir
 from plot_inputs import MissingDataError, warn_skip
+from profile_styles import PROFILE_STYLES
 from yoda_inputs import multiplicity, read_file, select_analysis, xy
 
 DEFAULT_ED_ANALYSIS = "HERMES_2012"
 
-# Dashed early and solid late curves also match the legacy tau filenames.
-FORMATION = {"000005": ("Early formation", "--"), "000000": ("Late formation", "-")}
+# In sliced spectra, color identifies the z_h bin and line style identifies the profile.
+FORMATION = {
+    "000004": ("Mean", PROFILE_STYLES["000004"][2]),
+    "000005": ("Early formation", PROFILE_STYLES["000005"][2]),
+    "000000": ("Late formation", PROFILE_STYLES["000000"][2]),
+}
 AXES = {"dndz": "zh", "dndptdz": "pT", "dndQ2dz": "Q2", "dndxbdz": "xB"}
 
 
@@ -28,6 +34,9 @@ def matching_histograms(path, analysis, axis):
 
 
 def configure(parser, observable, legacy_base, comparison):
+    parser.add_argument("--ylim", nargs=2, type=float, metavar=("YMIN", "YMAX"))
+    parser.add_argument("--ratio-ylim", nargs=2, type=float, default=(-0.25, 2.25),
+                        metavar=("YMIN", "YMAX"), help="Y-axis limits for the simulation/data ratio panels.")
     parser.add_argument("--analysis", default=DEFAULT_ED_ANALYSIS,
                         help="YAML name (default: %(default)s), legacy, or auto from input metadata")
     args = parser.parse_args()
@@ -35,6 +44,14 @@ def configure(parser, observable, legacy_base, comparison):
              args.ehijing_decays + args.smash_decays_only + args.smash_decays_collisions)
     args.analysis = select_analysis(files, args.analysis)
     args.axis = AXES[observable]
+    if args.ylim is None:
+        if args.axis == "zh":
+            args.ylim = (2e-4, 2e1)
+        elif (args.analysis != "HERMES_2012" and comparison == "model_comparison"
+              and args.axis in ("Q2", "xB")):
+            args.ylim = (2e-3, 3e3)
+        else:
+            args.ylim = (2e-4, 2e3)
     if not args.no_exp and not Path(args.hepdata_dir).is_dir():
         warn_skip(f"Missing HERMES data directory {args.hepdata_dir}")
         args.no_exp = True
@@ -56,8 +73,7 @@ def configure(parser, observable, legacy_base, comparison):
         else:
             args.ylabel = args.ylabel.replace(r"N_{\mathrm{ev}}", r"N_{\mathrm{DIS}}")
     if args.output_dir is None:
-        subdir = Path("e_d") / args.analysis / "default"
-        args.output_dir = Path(__file__).resolve().parents[2] / "output/plots/HERMES" / comparison / subdir
+        args.output_dir = plot_dir(args.analysis, comparison, "M_d")
     return args
 
 

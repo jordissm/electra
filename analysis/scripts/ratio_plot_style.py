@@ -3,6 +3,7 @@
 import math
 
 from matplotlib.legend_handler import HandlerTuple
+from matplotlib.patches import Patch
 from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator
 from matplotlib.transforms import offset_copy
 
@@ -57,6 +58,14 @@ def format_ratio_panel(ax, particle_label, nucleus, xlim, ylim, frame_linewidth)
         va="top",
         fontsize=26,
     )
+
+
+def measurement_legend_handle(ax, systematic_alpha=0.35):
+    """Overlay the point and its statistical error bar on the systematic box."""
+    box = Patch(facecolor="0.75", edgecolor="black", alpha=systematic_alpha, linewidth=1.0)
+    marker = ax.errorbar([], [], yerr=[], fmt="o", color="black", markersize=10,
+                         elinewidth=1.2, capthick=1.2, capsize=3.6)
+    return box, marker
 
 
 def draw_ratio_legend(ax, handles, labels, *, profile_comparison, data_handle, experiment_label):

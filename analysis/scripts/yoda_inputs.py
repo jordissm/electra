@@ -5,7 +5,7 @@ import math
 import re
 from pathlib import Path
 
-from plot_inputs import MissingDataError
+from plot_inputs import MissingDataError, report_found
 
 
 @lru_cache(maxsize=64)
@@ -34,6 +34,7 @@ def read_histograms(filename, mtime_ns):
                 elif not table and ":" in line:
                     key, value = line.split(":", 1)
                     current["annotations"][key] = value.strip()
+    report_found(filename)
     return histograms, "".join(provenance)
 
 
