@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,8 +20,8 @@ class Hermes2011PlotsTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
-    def figure(self, points, scenarios):
-        fig = plot.create_figure(points, scenarios)
+    def figure(self, points, scenarios, **kwargs):
+        fig = plot.create_figure(points, scenarios, **kwargs)
         self.addCleanup(plot.plt.close, fig)
         return fig
 
@@ -28,14 +29,22 @@ class Hermes2011PlotsTest(unittest.TestCase):
         fig = self.figure({}, [])
         self.assertEqual(len(fig.axes), 18)
         self.assertEqual([ax.get_title() for ax in fig.axes[:3]], ["Ne", "Kr", "Xe"])
-        self.assertEqual([ax.texts[0].get_text() for ax in fig.axes[::3]],
-                         [r"$\pi^+$", r"$\pi^-$", r"$K^+$", r"$K^-$", r"$p$", r"$\bar{p}$"])
-        for ax in fig.axes:
+        for i, ax in enumerate(fig.axes):
+            label = ax.texts[0]
+            self.assertEqual(label.get_text(), list(plot.PARTICLES.values())[i // 3])
+            self.assertIn(r"\boldsymbol", label.get_text())
+            self.assertEqual(label.get_fontweight(), "bold")
+            self.assertEqual((label.get_ha(), label.get_va()), ("right", "top"))
+            self.assertEqual(label.get_position(), (.95, .95))
             self.assertEqual(ax.get_xlim(), (4, 23.5))
             self.assertEqual(len(ax.lines), 1)  # Unity reference only.
             self.assertFalse(ax.patches or ax.collections)
         self.assertFalse(fig.texts)
         self.assertEqual(len(fig.axes[0].get_legend().get_texts()), 3)
+
+    def test_profile_watermark_even_without_inputs(self):
+        fig = self.figure({}, [], profile_comparison=True)
+        self.assertEqual([text.get_text() for text in fig.texts], ["PRELIMINARY"])
 
     def test_measurements_have_bin_width_boxes_and_statistical_bars(self):
         path = self.root / "HERMES_2011.csv"
@@ -53,6 +62,21 @@ class Hermes2011PlotsTest(unittest.TestCase):
         bar = ax.containers[0].lines[2][0].get_segments()[0]
         self.assertEqual(bar[:, 0].tolist(), [7.1, 7.1])
         self.assertAlmostEqual(bar[1, 1] - bar[0, 1], .08)
+
+    def test_default_scenarios_use_2011_multiplicities(self):
+        for comparison, filename in (("model_comparison", "ehijing-decays.yoda"),
+                                     ("cross_section_profile_comparison", "profile_000000.yoda")):
+            directory = self.root / "data/HERMES/HERMES_2011" / comparison / "M_A"
+            (directory / "d").mkdir(parents=True)
+            (directory / "d" / filename).write_text("# sample\n")
+            config = plot.HERE / comparison / "R_A/RA_vs_zh_inputs.yaml"
+            with patch("HERMES.paths.OUTPUT", self.root):
+                scenarios = plot.load_scenarios(comparison, config)
+            scenario = next(s for s in scenarios if Path(s["deuterium"]).name == filename)
+            self.assertEqual(Path(scenario["deuterium"]), directory / "d" / filename)
+            self.assertEqual(set(scenario["nuclei"]), {"Ne", "Kr", "Xe"})
+            for target, path in scenario["nuclei"].items():
+                self.assertEqual(Path(path), directory / target / filename)
 
     def test_sliced_ratio_and_selection(self):
         for target, value in (("d", 2), ("Ne", 1)):

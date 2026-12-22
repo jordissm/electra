@@ -85,8 +85,30 @@ class EmcPlotTest(unittest.TestCase):
         self.assertEqual(point, (.15, (.1, .2), .95, .02, .03, None))
         with self.assertRaisesRegex(FileNotFoundError, "original EMC table"):
             plot.load_experiment(self.root / "missing.csv")
+        empty = self.root / "header-only.csv"
+        empty.write_text("z,nucleus,R_low,R,R_high\n")
         with self.assertRaisesRegex(ValueError, "No EMC measurements"):
-            plot.load_experiment(ROOT / "analysis/experimental_data/EMC/R_A/Fig4.example.csv")
+            plot.load_experiment(empty)
+
+    def test_fig4_error_bars_use_absolute_endpoints(self):
+        data = self.root / "Fig4.csv"
+        data.write_text("# Figure 4\nz,nucleus,R_low,R,R_high\n0.25,Cu,0.91,0.95,0.97\n")
+        points = plot.load_experiment(data)
+        args = SimpleNamespace(figsize=(6.6, 5.4), xlim=(0, 1), ylim=(0, 1.5),
+                               frame_linewidth=None, no_errorbars=False, title="")
+        fig = plot.create_figure(points, [], args)
+        self.addCleanup(plot.plt.close, fig)
+        marker, _, bars = fig.axes[0].containers[0].lines
+        self.assertEqual(marker.get_ydata()[0], .95)
+        self.assertEqual(bars[0].get_segments()[0].tolist(), [[.25, .91], [.25, .97]])
+
+    def test_invalid_fig4_bounds_are_rejected(self):
+        data = self.root / "invalid.csv"
+        for row in ("0.96,0.95,0.97,", "0.91,0.95,0.94,", "0.91,0.95,,",
+                    "0.91,0.95,nan,", "0.91,0.95,0.97,0.02"):
+            data.write_text(f"z,nucleus,R_low,R,R_high,error\n0.25,Cu,{row}\n")
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                plot.load_experiment(data)
 
     def test_profile_discovery_keeps_all_beam_pairs_separate(self):
         for beam in (100, 280):
@@ -103,6 +125,34 @@ class EmcPlotTest(unittest.TestCase):
             beam, *_ = load_ratio(sample["nuclear"], sample["deuterium"])
             self.assertIn(str(beam), str(sample["deuterium"]))
 
+    def test_defaults_pair_each_energy_and_skip_misfiled_beams(self):
+        args = SimpleNamespace(figsize=(6.6, 5.4), xlim=(0, 1), ylim=(0, 1.5),
+                               frame_linewidth=None, no_errorbars=True, title="")
+        for comparison, filename in (("model_comparison", "ehijing-decays.yoda"),
+                                     ("cross_section_profile_comparison", "profile_000004.yoda")):
+            config = self.root / "scripts/EMC" / comparison / "R_A/RA_vs_zh_inputs.yaml"
+            config.parent.mkdir(parents=True)
+            config.write_bytes((SCRIPT_DIR / comparison / "R_A/RA_vs_zh_inputs.yaml").read_bytes())
+            for beam in (100, 280):
+                directory = self.root / "output/data/EMC" / f"Ebeam_{beam}" / comparison / "M_A"
+                for target in ("Cu", "d"):
+                    self.write_yoda(directory / target / filename, beam)
+            scenarios = plot.load_scenarios(config)
+            self.assertEqual(len(scenarios), 1)
+            self.assertEqual([s["beam"] for s in scenarios[0]["samples"]], [100, 280])
+            fig = plot.create_figure({}, scenarios, args, profile_comparison=comparison != "model_comparison")
+            self.addCleanup(plot.plt.close, fig)
+            self.assertEqual([line.get_marker() for line in fig.axes[0].lines[1:]], ["o", "s"])
+
+            # The 280 GeV folder may contain a copy of the 100 GeV inputs.
+            sample_280 = scenarios[0]["samples"][1]
+            for key in ("nuclear", "deuterium"):
+                self.write_yoda(sample_280[key], 100)
+            fig = plot.create_figure({}, plot.load_scenarios(config), args,
+                                     profile_comparison=comparison != "model_comparison")
+            self.addCleanup(plot.plt.close, fig)
+            self.assertEqual(len(fig.axes[0].lines), 2)  # Unity line and one valid curve.
+
     def test_layout_and_cli_render_with_synthetic_data(self):
         data = self.write_csv(separate=True)
         points = plot.load_experiment(data)
@@ -116,7 +166,7 @@ class EmcPlotTest(unittest.TestCase):
         self.assertTrue(fig.axes[0].texts)
         output = self.root / "plots"
         result = subprocess.run([sys.executable, str(SCRIPT_DIR / "cross_section_profile_comparison/R_A/plot_RA_vs_zh.py"),
-                                 "--data-file", str(data), "--output-dir", str(output),
+                                 "--data-only", "--data-file", str(data), "--output-dir", str(output),
                                  "--title", "Synthetic layout check"],
                                 cwd=self.root, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

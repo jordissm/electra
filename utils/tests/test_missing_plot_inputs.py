@@ -71,6 +71,7 @@ class MissingPlotInputsTest(unittest.TestCase):
                 )
                 self.assertTrue((output / "RA_vs_zh.png").is_file())
                 self.assertIn("missing /HERMES_2007/zh/counts_pip", result.stderr)
+                self.assertNotIn("[warn] Wrote", result.stdout)
 
     def test_missing_hermes_simulation_still_plots_experimental_fig2(self):
         config = self.config(nuclei=["He"], scenarios=[
@@ -100,6 +101,8 @@ class MissingPlotInputsTest(unittest.TestCase):
                 )
                 self.assertTrue((output / filename).is_file())
                 self.assertIn("No nonempty", result.stderr)
+                self.assertIn("[warn] Wrote measurements only (all simulation datasets were missing or skipped)",
+                              result.stdout)
 
     def test_clas_retains_available_nucleus_when_other_inputs_are_absent(self):
         blocks = []
@@ -136,14 +139,14 @@ class MissingPlotInputsTest(unittest.TestCase):
         data = self.directory / "partial.csv"
         data.write_text("nucleus,z,R,error\nC,0.25,0.9,0.1\n")
         output, result = self.run_plot("EMC/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py",
-                                       "--data-file", data)
+                                       "--data-file", data, "--data-only")
         self.assertFalse((output / "RA_vs_zh.png").exists())
         self.assertIn("No EMC measurements supplied for Cu", result.stderr)
 
     def test_no_available_data_skips_figure_successfully(self):
         config = self.config(profile_directory="absent", scenarios=[])
         for script, args in (
-            ("EMC/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py", []),
+            ("EMC/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py", ["--data-file", "absent.csv"]),
             ("CLAS/cross_section_profile_comparison/R_A/plot_RA_vs_zh.py", ["--no-exp"]),
             ("CLAS/cross_section_profile_comparison/R_A/plot_RA_vs_zh_binned_Q2_nu.py", ["--no-exp"]),
             ("HERMES/model_comparison/R_A/plot_RA_vs_zh.py", ["--no-exp"]),

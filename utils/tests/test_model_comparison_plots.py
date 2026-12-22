@@ -45,7 +45,7 @@ class ModelComparisonPlotsTest(unittest.TestCase):
                 for sample in entry["samples"]:
                     paths.update((sample["deuterium"], sample["nuclear"]))
         for value in paths:
-            path = (config.parent / value).resolve()
+            path = (config.parent / value.replace("{beam}", "100")).resolve()
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(self.yoda(experiment))
 
@@ -107,7 +107,9 @@ class ModelComparisonPlotsTest(unittest.TestCase):
     def test_emc_aggregate_keeps_data_only_figures_in_each_comparison(self):
         data = self.root / "experiment.csv"
         data.write_text("nucleus,z,R,error\nCu,0.25,0.9,0.1\n")
-        self.execute("run_EMC_plot_scripts.sh", "--data-only", "--data-file", data)
+        result = self.execute("run_EMC_plot_scripts.sh", "--data-only", "--data-file", data)
+        self.assertIn(f"[info] Expected file experiment.csv found in {data.resolve().parent}", result.stdout)
+        self.assertNotIn("[warn] Wrote", result.stdout)
         for comparison in ("model_comparison", "cross_section_profile_comparison"):
             self.assertTrue((self.analysis / f"output/plots/EMC/{comparison}/R_A/RA_vs_zh.pdf").is_file())
 
@@ -136,11 +138,34 @@ class ModelComparisonPlotsTest(unittest.TestCase):
             self.assertEqual(json.loads(config.read_text())["analysis"], "HERMES_2007")
 
     def test_hermes_ratio_wrappers_write_empty_2011_grids(self):
-        self.execute("run_HERMES_plot_scripts.sh", "--observable", "R_A", "--no-exp")
+        result = self.execute("run_HERMES_plot_scripts.sh", "--observable", "R_A", "--no-exp")
+        self.assertEqual(result.stdout.count("[warn] Wrote empty figure (all datasets were missing or skipped)"), 4)
+        self.assertEqual(result.stdout.count("Warning: empty plot"), 2)
+        self.assertIn("2 completed, 0 failed", result.stdout)
         for comparison in ("model_comparison", "cross_section_profile_comparison"):
-            output = self.analysis / "output/plots/HERMES" / comparison / "R_A"
+            output = self.analysis / "output/plots/HERMES/HERMES_2011" / comparison / "R_A"
             for extension in ("pdf", "png"):
                 self.assertGreater((output / f"RA_vs_nu_binned_zh.{extension}").stat().st_size, 0)
+
+    def test_summary_centers_and_distinguishes_empty_from_skipped(self):
+        for comparison in ("model_comparison", "cross_section_profile_comparison"):
+            launcher = self.analysis / f"run_HERMES_{comparison}_plot_scripts_R_A.sh"
+            launcher.write_text("echo '[warn] No available data for R_A figure; skipping.' >&2\n")
+        with (self.analysis / "run_HERMES_model_comparison_plot_scripts_R_A.sh").open("a") as script:
+            script.write("echo 'Wrote: populated.pdf'\n"
+                         "echo '[warn] Wrote empty figure (all datasets were missing or skipped): empty.pdf'\n")
+        for flags in ([], ["-S"]):  # Also exercise the standalone runner without Rich.
+            with self.subTest(flags=flags):
+                result = subprocess.run(
+                    [sys.executable, *flags, self.analysis / "run_all_plot_scripts.py",
+                     "--experiment", "HERMES", "--observable", "R_A"],
+                    env=dict(self.env, COLUMNS="110", NO_COLOR="1"), text=True,
+                    cwd=self.root, capture_output=True, check=True,
+                )
+                title = next(line for line in result.stdout.splitlines() if "Workflow results" in line)
+                self.assertLessEqual(abs(title.index("Workflow results") + len("Workflow results") / 2 - 55), 1)
+                self.assertEqual(result.stdout.count("Warning: empty plot"), 1)
+                self.assertIn("Completed", result.stdout)
 
     def test_independent_hermes_workflows(self):
         result = self.execute("run_all_plot_scripts.sh", "--dry-run", "--hermes-ed-analysis",
@@ -216,6 +241,8 @@ class ModelComparisonPlotsTest(unittest.TestCase):
                 path.write_text("exit 0\n")
         launcher = self.analysis / "run_HERMES_model_comparison_plot_scripts_e_d.sh"
         launcher.write_text(
+            "echo '[info] Expected file a.yoda found in M_A/d'\n"
+            "echo '[info] Expected file a.yoda found in M_A/d'\n"
             "echo 'Wrote: plots/[Cu].pdf'\n"
             "echo 'Wrote plots/times.png'\n"
             "echo '[warn] Missing table'\n"
@@ -232,6 +259,7 @@ class ModelComparisonPlotsTest(unittest.TestCase):
         result = subprocess.run([sys.executable, self.analysis / "run_all_plot_scripts.py"],
                                 cwd=self.root, env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.count("\x1b[34m[info] Expected file a.yoda found in M_A/d\x1b[0m"), 1)
         for message in ("Wrote: plots/[Cu].pdf", "Wrote plots/times.png"):
             self.assertIn(f"\x1b[32m{message}\x1b[0m", result.stdout)
         self.assertIn("\x1b[33m[warn] Missing table\x1b[0m", result.stdout)
